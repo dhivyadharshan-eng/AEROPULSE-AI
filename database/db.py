@@ -103,3 +103,77 @@ def load_simulated():
     if not d.empty:
         d["station"]=d.pop("station_id"); d["timestamp"]=pd.to_datetime(d.timestamp,utc=True,errors="coerce"); d["source"]="SIMULATED IoT"
     return d
+
+def save_openaq_observations(df):
+    """Save actual OpenAQ readings without touching CSV or simulated data."""
+    if df is None or df.empty:
+        return 0
+
+    required = {
+        "location_id", "sensor_id", "station", "pollutant",
+        "timestamp", "value", "source", "fetched_at"
+    }
+
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"Missing OpenAQ columns: {sorted(missing)}")
+
+    columns = [
+        "location_id", "sensor_id", "station", "city", "pollutant",
+        "timestamp", "value", "unit", "latitude", "longitude",
+        "source", "fetched_at",
+    ]
+
+    data = df.copy()
+
+    for column in columns:
+        if column not in data.columns:
+            data[column] = None
+
+    records = []
+    for row in data[columns].itertuples(index=False, name=None):
+        clean = []
+        for value in row:
+            if pd.isna(value):
+                clean.append(None)
+            elif hasattr(value, "item"):
+                clean.append(value.item())
+            else:
+                clean.append(value)
+        records.append(tuple(clean))
+
+    sql = f"""
+        INSERT OR IGNORE INTO openaq_readings
+        ({",".join(columns)})
+        VALUES ({",".join("?" for _ in columns)})
+    """
+
+    with connect() as con:
+        before = con.total_changes
+        con.executemany(sql, records)
+        return con.total_changes - before
+
+
+def load_openaq_observations():
+    """Load only real OpenAQ observations."""
+    with connect() as con:
+        df = pd.read_sql_query(
+            """
+            SELECT location_id, sensor_id, station, city, pollutant,
+                   timestamp, value, unit, latitude, longitude,
+                   source, fetched_at
+            FROM openaq_readings
+            ORDER BY timestamp DESC
+            """,
+            con,
+        )
+
+    if not df.empty:
+        df["timestamp"] = pd.to_datetime(
+            df["timestamp"], utc=True, errors="coerce"
+        )
+        df["fetched_at"] = pd.to_datetime(
+            df["fetched_at"], utc=True, errors="coerce"
+        )
+
+    return df
