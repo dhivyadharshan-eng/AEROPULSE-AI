@@ -1,8 +1,10 @@
 """AEROPULSE AI: local air-quality analytics and simulated sensor console."""
 import streamlit as st
 import pandas as pd
+import plotly.express as px
 
-from database.db import init_db, load_historical, load_simulated
+from database.db import (init_db, load_historical, load_simulated, list_upload_batches,
+                         remove_upload_batch, remove_all_upload_batches, save_uploaded_historical)
 from modules.data_ingestion import normalize_csv
 from modules.iot_simulator import generate_readings, DEFAULT_STATIONS
 from modules.hotspot_detection import rank_hotspots
@@ -26,6 +28,37 @@ def show_frame(frame):
     else:
         st.dataframe(frame, use_container_width=True, hide_index=True)
 
+POLLUTANT_COLORS={"PM2.5":"#1f77b4","PM10":"#e67e22"}
+
+def show_trend_chart(frame, pollutant, title, caption, *, x_title="Date"):
+    if frame.empty:
+        st.info("No observations are available for this chart yet.")
+        return
+    y_title=f"{pollutant.upper()} concentration (µg/m³)"
+    chart=px.line(frame.reset_index(),x="timestamp",y=pollutant,title=title,
+                  labels={"timestamp":x_title,pollutant:y_title},
+                  color_discrete_sequence=[POLLUTANT_COLORS.get(pollutant.upper(),"#1f77b4")],
+                  markers=True)
+    chart.update_traces(name=pollutant.upper(),hovertemplate="%{x|%b %d, %Y}<br>"+y_title+": %{y:.1f}<extra></extra>")
+    chart.update_layout(legend_title_text="Measure",hovermode="x unified",margin=dict(l=20,r=20,t=60,b=20))
+    chart.update_xaxes(title=x_title)
+    chart.update_yaxes(title=y_title,rangemode="tozero")
+    st.plotly_chart(chart,use_container_width=True)
+    st.caption(caption)
+
+def show_scatter_chart(frame, pollutant):
+    points=frame.dropna(subset=["temperature","humidity",pollutant])
+    if points.empty:
+        st.info("Temperature, humidity and pollutant readings must all be present to show this comparison.")
+        return
+    chart=px.scatter(points,x="temperature",y=pollutant,color="humidity",hover_name="station",
+                     hover_data={"timestamp":True,"temperature":":.1f","humidity":":.1f",pollutant:":.1f"},
+                     color_continuous_scale="Viridis",title=f"{pollutant.upper()} by temperature and humidity",
+                     labels={"temperature":"Temperature (°C)",pollutant:f"{pollutant.upper()} (µg/m³)","humidity":"Humidity (%)"})
+    chart.update_layout(coloraxis_colorbar_title="Humidity (%)",margin=dict(l=20,r=20,t=60,b=20))
+    st.plotly_chart(chart,use_container_width=True)
+    st.caption("Each point is one historical observation. Colour shows relative humidity; the pattern does not imply causation.")
+
 if page == "Overview Dashboard":
     st.subheader("Historical observations")
     if hist.empty:
@@ -36,8 +69,8 @@ if page == "Overview Dashboard":
         b.metric("Observations", len(hist))
         c.metric("Mean PM2.5", f"{hist.pm25.mean():.1f} µg/m³" if hist.pm25.notna().any() else "—")
         d.metric("PM2.5 high observations", int((hist.pm25 >= 60).sum()))
-        st.line_chart(daily_trend(hist))
-        st.caption("Historical data only · source provenance is retained per row.")
+        trend=daily_trend(hist)
+        show_trend_chart(trend,"pm25","Daily mean PM2.5 across historical observations","Each point is the average PM2.5 measurement on that day. Higher values mean more fine-particle pollution. Historical uploads only.")
     st.subheader("Simulated sensor network")
     x,y = st.columns(2); x.metric("Virtual stations", sim.station.nunique() if not sim.empty else 0); y.metric("Latest simulated PM2.5", f"{sim.pm25.iloc[-1]:.1f} µg/m³" if not sim.empty else "—")
     st.warning("SIMULATED IoT DATA – NOT FROM PHYSICAL SENSORS")
@@ -58,13 +91,39 @@ elif page == "Historical Data":
                 st.write(issues)
                 if clean.empty: st.error("No valid rows after cleaning.")
                 else:
-                    from database.db import save_historical
-                    added=save_historical(clean); st.success(f"Imported {added} valid historical observations. Duplicate rows were removed.")
+                    result=save_uploaded_historical(clean,upload.name); st.success(f"Imported {result['records']} new observations from {upload.name}. Duplicate rows were skipped.")
                     st.dataframe(clean.head(50),use_container_width=True)
+                    st.rerun()
             except Exception as e: st.error(str(e))
     st.caption("Coordinates and optional measurements are retained when present. Cleaning never invents missing pollutant values.")
     show_frame(hist)
     if not hist.empty: st.download_button("Download cleaned historical CSV",report_csv(hist),"cleaned_historical.csv","text/csv")
+    st.divider()
+    st.subheader("Manage uploaded files")
+    batches=list_upload_batches()
+    if batches.empty:
+        st.info("No tracked uploaded files yet. Built-in and simulated data are never listed here.")
+    else:
+        display=batches.copy()
+        display["Imported records"]=display.record_count
+        display["Imported at"]=pd.to_datetime(display.imported_at,utc=True,errors="coerce").dt.strftime("%Y-%m-%d %H:%M UTC")
+        st.dataframe(display[["filename","Imported records","Imported at"]].rename(columns={"filename":"Uploaded file"}),use_container_width=True,hide_index=True)
+        labels={f"{row.filename} · {row.record_count} records · {row.upload_id[:8]}":row.upload_id for row in batches.itertuples(index=False)}
+        selected=st.selectbox("Choose an uploaded file to remove",list(labels),key="remove_upload_choice")
+        selected_batch=batches[batches.upload_id==labels[selected]].iloc[0]
+        st.caption(f"Removing this file will delete {int(selected_batch.record_count)} imported historical records associated with it.")
+        if st.checkbox("I understand this file and its associated records will be deleted",key="confirm_remove_one"):
+            if st.button("Remove selected uploaded file",type="secondary"):
+                removed=remove_upload_batch(labels[selected])
+                st.success(f"Removed {removed['files']} file and {removed['records']} associated historical records.")
+                st.rerun()
+        total_records=int(batches.record_count.sum())
+        st.warning(f"Delete all {len(batches)} uploaded files and their {total_records} associated historical records.")
+        if st.checkbox("I understand all uploaded files and their imported records will be deleted",key="confirm_remove_all"):
+            if st.button("Delete all uploaded files",type="secondary"):
+                removed=remove_all_upload_batches()
+                st.success(f"Removed {removed['files']} files and {removed['records']} associated historical records.")
+                st.rerun()
 elif page == "Simulated IoT Monitoring":
     st.warning("SIMULATED IoT DATA – NOT FROM PHYSICAL SENSORS")
     st.write("Generate a bounded batch of reproducible virtual readings. Start/stop are session controls; generation writes only to the separate simulated_readings table.")
@@ -87,7 +146,10 @@ elif page == "Pollution Hotspots":
     hot=rank_hotspots(hist,th); show_frame(hot)
     if not hot.empty and {"latitude","longitude"}.issubset(hot.columns):
         mapped=hot.dropna(subset=["latitude","longitude"])
-        if not mapped.empty: st.map(mapped.rename(columns={"latitude":"lat","longitude":"lon"})[["lat","lon"]])
+        if not mapped.empty:
+            st.subheader("Locations of ranked monitoring stations")
+            st.map(mapped.rename(columns={"latitude":"lat","longitude":"lon"})[["lat","lon"]])
+            st.caption("Map markers use the average coordinates reported for each station. Ranking reflects historical PM2.5 measurements, not geographic coverage.")
 elif page == "Trend Analysis":
     if hist.empty: st.info("Import historical observations to explore trends.")
     else:
@@ -95,10 +157,11 @@ elif page == "Trend Analysis":
         view=hist if station=="All" else hist[hist.station==station]
         pollutant=st.selectbox("Pollutant",[c for c in ["pm25","pm10"] if c in view and view[c].notna().any()])
         frame=daily_trend(view,pollutant)
-        st.line_chart(frame)
-        st.caption(f"Daily mean {pollutant.upper()} computed from available historical observations; no unsupported causal interpretation is inferred.")
-        st.write("Monthly means"); st.line_chart(view.set_index("timestamp").resample("MS")[pollutant].mean().dropna())
-        if {"temperature","humidity"}.issubset(view.columns): st.scatter_chart(view,x="temperature",y=pollutant,color="humidity")
+        show_trend_chart(frame,pollutant,f"Daily mean {pollutant.upper()} — {station}",f"Each point is the daily average {pollutant.upper()} concentration from historical observations. A rising line means measured concentration increased; it does not identify a cause.")
+        st.subheader("Monthly comparison")
+        monthly=view.set_index("timestamp").resample("MS")[pollutant].mean().dropna().to_frame(pollutant)
+        show_trend_chart(monthly,pollutant,f"Monthly mean {pollutant.upper()} — {station}","Each point is the monthly average concentration, calculated from the available historical observations.",x_title="Month")
+        if {"temperature","humidity"}.issubset(view.columns): show_scatter_chart(view,pollutant)
 elif page == "AI Predictions":
     st.subheader("Leakage-safe next-day estimates")
     st.caption("Models train only on historical uploaded records. Chronological holdout scores appear only when data supports evaluation. Predictions are estimates, not official forecasts.")
@@ -119,7 +182,9 @@ elif page == "Pollution Map":
     if geo.empty: st.info("Map points require latitude and longitude from the uploaded dataset. No locations are fabricated.")
     else:
         latest=geo.sort_values("timestamp").groupby("station").tail(1)
+        st.subheader("Latest available reading at each historical station")
         st.map(latest.rename(columns={"latitude":"lat","longitude":"lon"})[["lat","lon"]]); st.dataframe(latest[["station","timestamp","pm25","pm10"]],use_container_width=True)
+        st.caption("Each marker is positioned from the uploaded coordinates. The table gives the latest available PM2.5 and PM10 readings by station.")
     st.warning("Historical station points only. Simulated stations remain visibly separate in the simulator view.")
 elif page == "Alerts":
     threshold=st.number_input("PM2.5 alert threshold (µg/m³)",0.0,1000.0,60.0)
