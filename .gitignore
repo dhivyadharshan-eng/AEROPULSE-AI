@@ -1,19 +1,29 @@
+# Python
 __pycache__/
 *.py[cod]
-.venv/
+*.pyo
+
+# Virtual environment
 venv/
+.venv/
+env/
+
+# Secrets — never upload API keys
 .env
 .streamlit/secrets.toml
-data/*.sqlite
-data/*.sqlite3
-data/raw/*
-data/processed/*
-models/saved/*
-!.gitkeep
-.pytest_cache/
-.coverage
-htmlcov/
-*.log
+
+# Streamlit
+.streamlit/config.toml
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE
+.vscode/
+.idea/
+
+# OS
 .DS_Store
-.streamlit/secrets.toml
-.env
+Thumbs.db
