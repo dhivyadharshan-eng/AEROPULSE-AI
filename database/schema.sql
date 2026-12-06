@@ -2,10 +2,15 @@ CREATE TABLE IF NOT EXISTS monitoring_stations (
  station_id TEXT PRIMARY KEY, station_name TEXT NOT NULL, city TEXT,
  latitude REAL, longitude REAL, data_source TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS upload_batches (
+ upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, imported_at TEXT NOT NULL,
+ record_count INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS historical_readings (
  reading_id INTEGER PRIMARY KEY, station_id TEXT NOT NULL, timestamp TEXT NOT NULL,
  pm25 REAL, pm10 REAL, temperature REAL, humidity REAL, source TEXT NOT NULL,
- latitude REAL, longitude REAL, UNIQUE(station_id,timestamp,source),
+ latitude REAL, longitude REAL, upload_id TEXT,
+ UNIQUE(station_id,timestamp,source),
  FOREIGN KEY(station_id) REFERENCES monitoring_stations(station_id)
 );
 CREATE TABLE IF NOT EXISTS simulated_readings (
