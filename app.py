@@ -1486,3 +1486,192 @@ elif page == "About Project":
         "AEROPULSE AI demonstrates an end-to-end software-based "
         "environmental monitoring workflow without requiring physical IoT hardware."
     )
+
+# ============================================================
+# LIVE OPENAQ DATA — REAL OBSERVATIONS
+# ============================================================
+
+elif page == "Live OpenAQ Data":
+
+    st.subheader("Live Air Quality — OpenAQ Stations")
+
+    st.caption(
+        "Actual station observations retrieved from OpenAQ API v3. "
+        "These are not simulated readings or city-wide AQI values."
+    )
+
+    st.info(
+        "The latest value available from a station may not be a "
+        "measurement taken at this exact moment. Check each timestamp."
+    )
+
+    left, right, third = st.columns(3)
+
+    latitude = left.number_input(
+        "Search latitude",
+        min_value=-90.0,
+        max_value=90.0,
+        value=13.0827,
+        format="%.4f",
+    )
+
+    longitude = right.number_input(
+        "Search longitude",
+        min_value=-180.0,
+        max_value=180.0,
+        value=80.2707,
+        format="%.4f",
+    )
+
+    radius_km = third.selectbox(
+        "Search radius",
+        [5, 10, 20, 30, 50],
+        index=2,
+        format_func=lambda value: f"{value} km",
+    )
+
+    max_stations = st.slider(
+        "Maximum stations to query",
+        min_value=5,
+        max_value=20,
+        value=10,
+    )
+
+    if st.button("Fetch Real Station Readings", type="primary"):
+
+        try:
+            with st.spinner("Connecting to OpenAQ and retrieving station data..."):
+                observations, stations = fetch_nearby_observations(
+                    latitude=latitude,
+                    longitude=longitude,
+                    radius_m=radius_km * 1000,
+                    max_locations=max_stations,
+                )
+
+                inserted = save_openaq_observations(observations)
+
+            st.session_state["openaq_last_fetch"] = {
+                "stations": len(stations),
+                "observations": len(observations),
+                "inserted": inserted,
+            }
+
+            if observations.empty:
+                st.warning(
+                    "No PM2.5 or PM10 observations were returned for "
+                    "these stations. Try a larger radius or another area."
+                )
+            else:
+                st.success(
+                    f"Retrieved {len(observations)} observations. "
+                    f"Saved {inserted} new records; duplicates were skipped."
+                )
+
+        except OpenAQError as error:
+            st.error(str(error))
+
+        except Exception as error:
+            st.error(f"Data retrieval failed: {error}")
+
+    data = load_openaq_observations()
+
+    if data.empty:
+        st.info(
+            "No OpenAQ readings are stored yet. Select an area and "
+            "press Fetch Real Station Readings."
+        )
+
+    else:
+        latest = (
+            data.sort_values("timestamp")
+            .groupby(["station", "pollutant"], as_index=False)
+            .tail(1)
+        )
+
+        a, b, c = st.columns(3)
+
+        a.metric("Stations with readings", latest["station"].nunique())
+        b.metric("Stored observations", f"{len(data):,}")
+
+        newest = data["timestamp"].max()
+        c.metric(
+            "Newest observation (UTC)",
+            newest.strftime("%Y-%m-%d %H:%M") if pd.notna(newest) else "—",
+        )
+
+        st.divider()
+        st.subheader("Latest Reading by Station")
+
+        pollutant = st.selectbox(
+            "Choose pollutant",
+            sorted(latest["pollutant"].dropna().unique()),
+            format_func=lambda value: value.upper(),
+        )
+
+        selected = latest[latest["pollutant"] == pollutant].copy()
+
+        # Never compare values expressed in different units.
+        units = selected["unit"].dropna().unique().tolist()
+
+        if len(units) > 1:
+            st.warning(
+                "The selected pollutant has multiple measurement units. "
+                "Choose a consistent unit before comparing stations."
+            )
+            unit = st.selectbox("Measurement unit", units)
+            selected = selected[selected["unit"] == unit]
+        elif units:
+            unit = units[0]
+        else:
+            unit = "unit not reported"
+
+        if not selected.empty:
+            chart = px.bar(
+                selected.sort_values("value", ascending=False),
+                x="station",
+                y="value",
+                color="value",
+                title=f"Latest {pollutant.upper()} Reading by Station",
+                labels={
+                    "station": "Monitoring station",
+                    "value": f"Concentration ({unit})",
+                },
+                hover_data=["timestamp", "city", "sensor_id"],
+                color_continuous_scale="OrRd",
+            )
+
+            chart.update_layout(
+                template="plotly_white",
+                xaxis_title="Monitoring station",
+                yaxis_title=f"Concentration ({unit})",
+                margin=dict(l=20, r=20, t=65, b=80),
+            )
+
+            st.plotly_chart(chart, use_container_width=True)
+
+            st.caption(
+                "Each bar is the latest available observation for that "
+                "station and pollutant. Different timestamps mean the "
+                "readings are not necessarily simultaneous."
+            )
+
+        st.divider()
+        st.subheader("Station Observation Details")
+
+        columns = [
+            "station", "city", "pollutant", "value", "unit",
+            "timestamp", "latitude", "longitude", "source",
+        ]
+
+        st.dataframe(
+            data[columns].head(200),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        st.download_button(
+            "Download OpenAQ Observations",
+            data.to_csv(index=False).encode("utf-8"),
+            file_name="aeropulse_openaq_observations.csv",
+            mime="text/csv",
+        )
