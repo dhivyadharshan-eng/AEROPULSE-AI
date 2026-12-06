@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.streamlit/secrets.toml
+data/*.sqlite
+data/*.sqlite3
+data/raw/*
+data/processed/*
+models/saved/*
+!.gitkeep
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+.DS_Store
