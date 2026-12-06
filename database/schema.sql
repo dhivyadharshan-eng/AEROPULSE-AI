@@ -30,3 +30,27 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS idx_hist_time ON historical_readings(timestamp);
 CREATE INDEX IF NOT EXISTS idx_hist_station_time ON historical_readings(station_id,timestamp);
 CREATE INDEX IF NOT EXISTS idx_sim_time ON simulated_readings(timestamp);
+
+CREATE TABLE IF NOT EXISTS openaq_readings (
+    reading_id INTEGER PRIMARY KEY,
+    location_id INTEGER NOT NULL,
+    sensor_id INTEGER NOT NULL,
+    station TEXT NOT NULL,
+    city TEXT,
+    pollutant TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    value REAL NOT NULL,
+    unit TEXT,
+    latitude REAL,
+    longitude REAL,
+    source TEXT NOT NULL DEFAULT 'OpenAQ API v3',
+    fetched_at TEXT NOT NULL,
+    UNIQUE(sensor_id, timestamp, pollutant)
+);
+
+CREATE INDEX IF NOT EXISTS idx_openaq_station_time
+ON openaq_readings(station, timestamp);
+
+CREATE INDEX IF NOT EXISTS idx_openaq_pollutant_time
+ON openaq_readings(pollutant, timestamp);
+
