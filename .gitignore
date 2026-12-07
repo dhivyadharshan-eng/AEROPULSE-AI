@@ -1,29 +1,83 @@
+
+# ==============================
 # Python
+# ==============================
 __pycache__/
 *.py[cod]
 *.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
 
-# Virtual environment
+# ==============================
+# Virtual Environments
+# ==============================
 venv/
 .venv/
 env/
 
-# Secrets — never upload API keys
+# ==============================
+# Environment Variables & Secrets
+# ==============================
 .env
+.env.*
+!.env.example
 .streamlit/secrets.toml
 
+# ==============================
 # Streamlit
+# ==============================
 .streamlit/config.toml
 
-# Database
+# ==============================
+# Databases
+# ==============================
 *.db
 *.sqlite
 *.sqlite3
 
-# IDE
+# ==============================
+# Generated Data
+# Keep folder structures in Git
+# ==============================
+data/raw/*
+!data/raw/.gitkeep
+
+data/processed/*
+!data/processed/.gitkeep
+
+data/features/*
+!data/features/.gitkeep
+
+# ==============================
+# Trained Models
+# ==============================
+models/*.joblib
+models/*.pkl
+models/*.h5
+models/*.keras
+
+# ==============================
+# IDE & Editor
+# ==============================
 .vscode/
 .idea/
 
-# OS
+# ==============================
+# Operating System
+# ==============================
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# ==============================
+# Logs
+# ==============================
+*.log
+
+models/*.joblib
+models/*.pkl
+
+__pycache__/
+.pytest_cache/
+.venv/
