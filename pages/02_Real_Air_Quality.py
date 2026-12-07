@@ -1,4 +1,5 @@
 
+import os
 import streamlit as st
 import pandas as pd
 
@@ -25,6 +26,19 @@ st.caption(
 initialize_openaq_database()
 
 api_key = st.secrets.get("OPENAQ_API_KEY", "")
+
+if not api_key:
+    try:
+        api_key = st.secrets.get("OPENAQ_API_KEY", "")
+    except Exception:
+        api_key = ""
+
+if not api_key:
+    st.error(
+        "OpenAQ API key is missing. "
+        "Please configure OPENAQ_API_KEY."
+    )
+    st.stop()
 
 if not api_key:
     st.error(
