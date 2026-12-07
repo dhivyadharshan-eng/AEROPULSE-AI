@@ -56,6 +56,11 @@ PAGES = [
     "Alerts",
     "Reports",
     "Model Performance",
+    "Real Air Quality",
+    "Data Quality",
+    "Exploratory Analysis",
+    "AI Prediction",
+    "Anomaly Detection",
     "About Project",
 ]
 
