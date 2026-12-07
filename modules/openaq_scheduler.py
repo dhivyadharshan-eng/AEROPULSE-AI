@@ -1,4 +1,3 @@
-
 import os
 
 from modules.openaq_collector import run_collection
