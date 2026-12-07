@@ -1,14 +1,20 @@
 
+import os
 import streamlit as st
 import pandas as pd
+import plotly.express as px
 
-from modules.openaq_client import OpenAQClient, OpenAQError
+from dotenv import load_dotenv
+
+from modules.openaq_collector import run_collection
 from modules.openaq_storage import (
     initialize_openaq_database,
-    save_observations,
     load_observations,
-    get_observation_count
+    get_observation_count,
+    get_collection_logs
 )
+
+load_dotenv()
 
 st.set_page_config(
     page_title="Real Air Quality | AEROPULSE AI",
@@ -17,30 +23,22 @@ st.set_page_config(
 )
 
 st.title("🌍 Real-World Air Quality Monitoring")
+
 st.caption(
-    "Environmental observations collected through OpenAQ API v3. "
-    "These are real API observations, not simulated sensor readings."
+    "Live environmental observations collected through OpenAQ API v3."
 )
 
 initialize_openaq_database()
 
-import os
-
 api_key = os.getenv("OPENAQ_API_KEY", "")
 
 if not api_key:
-    st.error("OpenAQ API key is not configured.")
-    st.stop()
-
-if not api_key:
-    st.error(
-        "OpenAQ API key not configured. "
-        "Add OPENAQ_API_KEY to Streamlit secrets."
-    )
+    st.error("Configure OPENAQ_API_KEY in your environment.")
     st.stop()
 
 with st.sidebar:
-    st.subheader("Monitoring Area")
+
+    st.subheader("Monitoring Configuration")
 
     latitude = st.number_input(
         "Latitude",
@@ -56,116 +54,152 @@ with st.sidebar:
 
     radius = st.slider(
         "Search radius (km)",
-        min_value=1,
-        max_value=25,
-        value=10
+        1, 25, 10
     )
 
     days = st.selectbox(
-        "Observation history",
+        "Historical period",
         [1, 3, 7, 14, 30],
         index=2
     )
 
-    fetch_button = st.button(
+    fetch = st.button(
         "Fetch Real API Data",
         type="primary",
         use_container_width=True
     )
 
-if fetch_button:
-    try:
-        client = OpenAQClient(api_key)
+if fetch:
 
-        with st.spinner("Discovering stations and fetching measurements..."):
-            records = client.collect_area(
-                latitude=latitude,
-                longitude=longitude,
-                radius=radius * 1000,
-                days=days,
-                max_locations=20,
-                max_sensors=30
+    try:
+
+        with st.spinner(
+            "Collecting real-world air-quality observations..."
+        ):
+
+            result = run_collection(
+                api_key,
+                latitude,
+                longitude,
+                radius,
+                days
             )
 
-            inserted = save_observations(records)
+        st.success("Collection completed.")
 
-        st.success(
-            f"Collection completed! Retrieved {len(records)} "
-            f"measurements; saved {inserted} new records."
-        )
+        st.json(result)
 
-    except OpenAQError as error:
-        st.error(str(error))
+    except Exception as exc:
 
-    except Exception as error:
-        st.error(f"Unexpected collection error: {error}")
+        st.error(f"Collection failed: {exc}")
 
 df = load_observations()
 
 if df.empty:
+
     st.info(
-        "No API observations stored yet. "
-        "Choose a monitoring area and fetch data."
+        "No OpenAQ observations stored. "
+        "Fetch data to begin monitoring."
     )
+
     st.stop()
 
-df["datetime_utc"] = pd.to_datetime(
-    df["datetime_utc"], errors="coerce", utc=True
+df["timestamp"] = pd.to_datetime(
+    df["timestamp"],
+    errors="coerce",
+    utc=True
 )
 
-df = df.dropna(subset=["datetime_utc", "value"])
+df["value"] = pd.to_numeric(
+    df["value"],
+    errors="coerce"
+)
 
-col1, col2, col3 = st.columns(3)
+df = df.dropna(
+    subset=["timestamp", "value"]
+)
 
-col1.metric("Stored API Observations", f"{len(df):,}")
-col2.metric("Monitoring Stations", df["location_id"].nunique())
-col3.metric("Pollutants", df["parameter"].nunique())
+c1, c2, c3, c4 = st.columns(4)
+
+c1.metric(
+    "Total Observations",
+    f"{get_observation_count():,}"
+)
+
+c2.metric(
+    "Monitoring Stations",
+    df["location_id"].nunique()
+)
+
+c3.metric(
+    "Sensors",
+    df["sensor_id"].nunique()
+)
+
+c4.metric(
+    "Pollutants",
+    df["pollutant"].nunique()
+)
 
 st.divider()
 
-st.subheader("Pollutant Analysis")
+st.subheader("Pollutant Trends")
 
-parameters = sorted(df["parameter"].dropna().unique())
+parameters = sorted(
+    df["pollutant"].dropna().unique()
+)
 
-selected_parameter = st.selectbox(
+selected = st.selectbox(
     "Select pollutant",
     parameters
 )
 
 filtered = df[
-    df["parameter"] == selected_parameter
+    df["pollutant"] == selected
 ].copy()
 
-filtered = filtered.sort_values("datetime_utc")
+filtered = filtered.sort_values("timestamp")
 
-unit = filtered["unit"].dropna()
-unit_label = unit.iloc[0] if not unit.empty else "reported unit"
+fig = px.scatter(
+    filtered,
+    x="timestamp",
+    y="value",
+    color="station",
+    hover_data=["sensor_id", "unit", "city"],
+    title=f"{selected.upper()} – Actual OpenAQ Measurements",
+    labels={
+        "timestamp": "Observation time (UTC)",
+        "value": "Measured value",
+        "station": "Monitoring station"
+    }
+)
 
-st.markdown(
-    f"### {selected_parameter.upper()} concentration over time"
+fig.update_layout(
+    template="plotly_white",
+    hovermode="x unified"
+)
+
+st.plotly_chart(
+    fig,
+    use_container_width=True
 )
 
 st.caption(
-    f"Each point represents a stored OpenAQ observation. "
-    f"Measurement unit: {unit_label}. "
-    "Different stations may have different reporting frequencies."
+    "Points represent individual measurements. "
+    "Different stations and sensors may have different "
+    "sampling intervals and units."
 )
 
-chart_data = filtered.set_index("datetime_utc")["value"]
-
-st.line_chart(
-    chart_data,
-    y_label=f"Concentration ({unit_label})",
-    x_label="Observation time (UTC)"
-)
-
-st.subheader("Station Details")
+st.subheader("Monitoring Stations")
 
 stations = (
-    df.groupby(["location_id", "location_name", "locality"])
+    df.groupby(
+        ["location_id", "station", "city"],
+        dropna=False
+    )
     .agg(
-        measurements=("id", "count"),
-        last_observation=("datetime_utc", "max")
+        measurements=("value", "count"),
+        latest_observation=("timestamp", "max")
     )
     .reset_index()
 )
@@ -176,16 +210,30 @@ st.dataframe(
     hide_index=True
 )
 
+st.subheader("Collection History")
+
+logs = get_collection_logs()
+
+if not logs.empty:
+    st.dataframe(
+        logs,
+        use_container_width=True,
+        hide_index=True
+    )
+else:
+    st.info("No collection history available.")
+
 st.subheader("Raw API Observations")
 
 st.dataframe(
-    df.sort_values("datetime_utc", ascending=False),
+    df,
     use_container_width=True,
     hide_index=True
 )
 
-st.caption(
-    "Data source: OpenAQ API v3. "
-    "All timestamps are stored in UTC. "
-    "This page displays API data independently of virtual IoT data."
+st.download_button(
+    "Download OpenAQ observations",
+    df.to_csv(index=False),
+    file_name="aeropulse_openaq_data.csv",
+    mime="text/csv"
 )
