@@ -1,88 +1,202 @@
 
-import sqlite3
 import pandas as pd
 
-DB_PATH = "aeropulse.db"
+from datetime import datetime, timezone
+
+from database.db import (
+    init_db,
+    connect,
+    save_openaq_observations,
+    load_openaq_observations
+)
 
 
 def initialize_openaq_database():
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS openaq_api_observations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                location_id INTEGER NOT NULL,
-                location_name TEXT,
-                locality TEXT,
-                latitude REAL,
-                longitude REAL,
-                sensor_id INTEGER NOT NULL,
-                parameter TEXT NOT NULL,
-                unit TEXT,
-                value REAL NOT NULL,
-                datetime_utc TEXT NOT NULL,
-                source TEXT NOT NULL DEFAULT 'OpenAQ API v3',
 
-                UNIQUE(sensor_id, datetime_utc, value)
-            )
+    init_db()
+
+    with connect() as conn:
+
+        conn.executescript("""
+
+        CREATE TABLE IF NOT EXISTS openaq_collection_logs (
+
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            started_at TEXT NOT NULL,
+
+            completed_at TEXT,
+
+            status TEXT NOT NULL,
+
+            locations_found INTEGER DEFAULT 0,
+
+            sensors_processed INTEGER DEFAULT 0,
+
+            measurements_received INTEGER DEFAULT 0,
+
+            records_inserted INTEGER DEFAULT 0,
+
+            error_message TEXT
+
+        );
+
+        CREATE TABLE IF NOT EXISTS openaq_checkpoints (
+
+            sensor_id INTEGER PRIMARY KEY,
+
+            last_successful_timestamp TEXT,
+
+            updated_at TEXT NOT NULL
+
+        );
+
         """)
-        conn.commit()
+
+    return True
 
 
 def save_observations(records):
+
     if not records:
         return 0
 
     initialize_openaq_database()
 
-    with sqlite3.connect(DB_PATH) as conn:
-        before = conn.total_changes
+    fetched_at = datetime.now(
+        timezone.utc
+    ).isoformat()
 
-        conn.executemany("""
-            INSERT OR IGNORE INTO openaq_api_observations (
-                location_id, location_name, locality,
-                latitude, longitude, sensor_id,
-                parameter, unit, value, datetime_utc, source
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, [
-            (
-                r["location_id"],
-                r["location_name"],
-                r["locality"],
-                r["latitude"],
-                r["longitude"],
-                r["sensor_id"],
-                r["parameter"],
-                r["unit"],
-                r["value"],
-                r["datetime_utc"],
-                r["source"]
-            )
-            for r in records
-            if r.get("value") is not None
-        ])
+    rows = []
 
-        inserted = conn.total_changes - before
-        conn.commit()
+    for record in records:
 
-    return inserted
+        timestamp = record.get("timestamp")
+        pollutant = record.get("pollutant")
+
+        if not timestamp or not pollutant:
+            continue
+
+        rows.append({
+
+            "location_id": record["location_id"],
+
+            "sensor_id": record["sensor_id"],
+
+            "station": record["station"],
+
+            "city": record.get("city"),
+
+            "pollutant": pollutant,
+
+            "timestamp": timestamp,
+
+            "value": float(record["value"]),
+
+            "unit": record.get("unit"),
+
+            "latitude": record.get("latitude"),
+
+            "longitude": record.get("longitude"),
+
+            "source": "OpenAQ API v3",
+
+            "fetched_at": fetched_at
+
+        })
+
+    if not rows:
+        return 0
+
+    return save_openaq_observations(
+        pd.DataFrame(rows)
+    )
 
 
 def load_observations():
+
     initialize_openaq_database()
 
-    with sqlite3.connect(DB_PATH) as conn:
-        return pd.read_sql_query("""
-            SELECT *
-            FROM openaq_api_observations
-            ORDER BY datetime_utc DESC
-        """, conn)
+    return load_openaq_observations()
 
 
 def get_observation_count():
+
     initialize_openaq_database()
 
-    with sqlite3.connect(DB_PATH) as conn:
-        return conn.execute("""
-            SELECT COUNT(*) FROM openaq_api_observations
-        """).fetchone()[0]
+    with connect() as conn:
+
+        return conn.execute(
+            "SELECT COUNT(*) FROM openaq_readings"
+        ).fetchone()[0]
+
+
+def log_collection(
+    started_at,
+    status,
+    locations=0,
+    sensors=0,
+    received=0,
+    inserted=0,
+    error=None
+):
+
+    initialize_openaq_database()
+
+    with connect() as conn:
+
+        conn.execute("""
+
+            INSERT INTO openaq_collection_logs (
+
+                started_at,
+                completed_at,
+                status,
+                locations_found,
+                sensors_processed,
+                measurements_received,
+                records_inserted,
+                error_message
+
+            )
+
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+
+        """, (
+
+            started_at,
+
+            datetime.now(timezone.utc).isoformat(),
+
+            status,
+
+            locations,
+
+            sensors,
+
+            received,
+
+            inserted,
+
+            error
+
+        ))
+
+
+def get_collection_logs(limit=50):
+
+    initialize_openaq_database()
+
+    with connect() as conn:
+
+        return pd.read_sql_query("""
+
+            SELECT *
+
+            FROM openaq_collection_logs
+
+            ORDER BY id DESC
+
+            LIMIT ?
+
+        """, conn, params=(limit,))
