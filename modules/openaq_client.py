@@ -1,9 +1,16 @@
 
+import os
+import time
+import logging
 import requests
-from datetime import datetime, timedelta, timezone
 
+from datetime import datetime, timedelta, timezone
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 BASE_URL = "https://api.openaq.org/v3"
+
+logger = logging.getLogger(__name__)
 
 
 class OpenAQError(Exception):
@@ -11,163 +18,303 @@ class OpenAQError(Exception):
 
 
 class OpenAQClient:
-    def __init__(self, api_key):
-        if not api_key:
-            raise OpenAQError("OpenAQ API key is missing.")
+
+    def __init__(self, api_key=None):
+
+        self.api_key = (
+            api_key or os.getenv("OPENAQ_API_KEY")
+        )
+
+        if not self.api_key:
+            raise OpenAQError("OPENAQ_API_KEY is missing.")
 
         self.session = requests.Session()
+
         self.session.headers.update({
-            "X-API-Key": api_key,
+            "X-API-Key": self.api_key,
             "Accept": "application/json"
         })
 
+        self.limit = min(
+            int(os.getenv("OPENAQ_PAGE_LIMIT", "1000")),
+            1000
+        )
+
+        self.max_pages = int(
+            os.getenv("OPENAQ_MAX_PAGES", "100")
+        )
+
     def get(self, endpoint, params=None):
+
         url = f"{BASE_URL}{endpoint}"
 
-        try:
-            response = self.session.get(
-                url, params=params, timeout=30
-            )
+        for attempt in range(5):
 
-            if response.status_code == 401:
-                raise OpenAQError("Invalid or missing OpenAQ API key.")
+            try:
 
-            if response.status_code == 403:
-                raise OpenAQError("OpenAQ access forbidden. Check API permissions.")
+                response = self.session.get(
+                    url,
+                    params=params,
+                    timeout=40
+                )
 
-            if response.status_code == 429:
-                raise OpenAQError("OpenAQ rate limit reached. Try again later.")
+                if response.status_code in (401, 403):
+                    raise OpenAQError(
+                        "OpenAQ authentication failed. "
+                        "Check your API key."
+                    )
 
-            response.raise_for_status()
-            return response.json()
+                if response.status_code == 429:
 
-        except requests.Timeout as exc:
-            raise OpenAQError("OpenAQ request timed out.") from exc
-        except requests.RequestException as exc:
-            raise OpenAQError(f"OpenAQ network error: {exc}") from exc
+                    retry_after = response.headers.get(
+                        "Retry-After"
+                    )
 
-    def find_locations(self, latitude, longitude, radius=10000,
-                       limit=100):
-        params = {
-            "coordinates": f"{latitude},{longitude}",
-            "radius": radius,
-            "limit": min(limit, 1000),
-            "page": 1
-        }
+                    delay = (
+                        float(retry_after)
+                        if retry_after
+                        else min(2 ** attempt, 60)
+                    )
 
-        data = self.get("/locations", params)
-        return data.get("results", [])
+                    logger.warning("Rate limit reached.")
+                    time.sleep(delay)
+                    continue
 
-    def get_location_sensors(self, location_id):
-        data = self.get(
-            f"/locations/{location_id}/sensors",
-            {"limit": 100, "page": 1}
-        )
-        return data.get("results", [])
+                if response.status_code >= 500:
 
-    def get_measurements(self, sensor_id, days=7, max_pages=5):
-        end = datetime.now(timezone.utc)
-        start = end - timedelta(days=days)
+                    if attempt == 4:
+                        response.raise_for_status()
 
-        params = {
-            "datetime_from": start.isoformat(),
-            "datetime_to": end.isoformat(),
-            "limit": 1000,
-            "page": 1
-        }
+                    time.sleep(min(2 ** attempt, 30))
+                    continue
+
+                response.raise_for_status()
+
+                return response.json()
+
+            except OpenAQError:
+                raise
+
+            except requests.RequestException as exc:
+
+                if attempt == 4:
+                    raise OpenAQError(
+                        f"OpenAQ request failed: {exc}"
+                    ) from exc
+
+                time.sleep(min(2 ** attempt, 30))
+
+        raise OpenAQError("Maximum retries exceeded.")
+
+    def paginate(self, endpoint, params=None):
+
+        params = dict(params or {})
+
+        params["limit"] = self.limit
 
         results = []
 
-        for page in range(1, max_pages + 1):
+        for page in range(1, self.max_pages + 1):
+
             params["page"] = page
 
-            data = self.get(
-                f"/sensors/{sensor_id}/measurements",
-                params
-            )
+            response = self.get(endpoint, params)
 
-            records = data.get("results", [])
-            if not records:
+            batch = response.get("results", [])
+
+            if not batch:
                 break
 
-            results.extend(records)
+            results.extend(batch)
 
-            meta = data.get("meta", {})
-            found = meta.get("found")
+            found = (response.get("meta") or {}).get("found")
 
             if found is not None:
                 try:
-                    if page * params["limit"] >= int(found):
+                    if len(results) >= int(found):
                         break
-                except (TypeError, ValueError):
+                except (ValueError, TypeError):
                     pass
 
-            if len(records) < params["limit"]:
+            if len(batch) < self.limit:
                 break
 
         return results
 
-    def collect_area(self, latitude, longitude,
-                     radius=10000, days=7,
-                     max_locations=20, max_sensors=30):
+    def find_locations(
+        self,
+        latitude,
+        longitude,
+        radius=10000
+    ):
+
+        if not -90 <= latitude <= 90:
+            raise ValueError("Invalid latitude.")
+
+        if not -180 <= longitude <= 180:
+            raise ValueError("Invalid longitude.")
+
+        if not 1 <= radius <= 25000:
+            raise ValueError("Radius must be 1–25000 metres.")
+
+        return self.paginate(
+            "/locations",
+            {
+                "coordinates": f"{latitude},{longitude}",
+                "radius": radius,
+                "iso": "IN"
+            }
+        )
+
+    def get_location_sensors(self, location_id):
+
+        return self.paginate(
+            f"/locations/{location_id}/sensors"
+        )
+
+    def get_measurements(
+        self,
+        sensor_id,
+        days=7,
+        start_time=None,
+        end_time=None
+    ):
+
+        end = end_time or datetime.now(timezone.utc)
+
+        start = start_time or (
+            end - timedelta(days=days)
+        )
+
+        if start.tzinfo is None or end.tzinfo is None:
+            raise ValueError("Use timezone-aware datetimes.")
+
+        if start >= end:
+            raise ValueError("Invalid measurement date range.")
+
+        return self.paginate(
+            f"/sensors/{sensor_id}/measurements",
+            {
+                "datetime_from": start.isoformat(),
+                "datetime_to": end.isoformat()
+            }
+        )
+
+    def collect_area(
+        self,
+        latitude,
+        longitude,
+        radius=10000,
+        days=7,
+        max_locations=20,
+        max_sensors=100
+    ):
 
         locations = self.find_locations(
-            latitude, longitude, radius
+            latitude,
+            longitude,
+            radius
         )
 
         collected = []
 
+        sensor_count = 0
+
         for location in locations[:max_locations]:
+
             location_id = location.get("id")
 
             if not location_id:
                 continue
 
-            sensors = self.get_location_sensors(location_id)
+            sensors = self.get_location_sensors(
+                location_id
+            )
 
             for sensor in sensors:
-                if len(collected) >= max_sensors:
+
+                if sensor_count >= max_sensors:
                     return collected
 
                 sensor_id = sensor.get("id")
+
                 if not sensor_id:
                     continue
+
+                sensor_count += 1
 
                 parameter = sensor.get("parameter") or {}
 
                 measurements = self.get_measurements(
-                    sensor_id, days=days
+                    sensor_id,
+                    days=days
+                )
+
+                coordinates = (
+                    location.get("coordinates") or {}
                 )
 
                 for measurement in measurements:
+
                     period = measurement.get("period") or {}
-                    datetime_info = period.get("datetimeFrom") or {}
+
+                    date_info = (
+                        period.get("datetimeFrom") or {}
+                    )
+
                     timestamp = (
-                        datetime_info.get("utc")
-                        or measurement.get("datetime", {}).get("utc")
+                        date_info.get("utc")
+                        or (
+                            measurement.get("datetime") or {}
+                        ).get("utc")
                     )
 
                     if not timestamp:
                         continue
 
-                    coordinates = (
+                    value = measurement.get("value")
+
+                    try:
+                        value = float(value)
+                    except (ValueError, TypeError):
+                        continue
+
+                    if not (-float("inf") < value < float("inf")):
+                        continue
+
+                    point = (
                         measurement.get("coordinates")
-                        or location.get("coordinates")
-                        or {}
+                        or coordinates
                     )
 
                     collected.append({
+
                         "location_id": location_id,
-                        "location_name": location.get("name"),
-                        "locality": location.get("locality"),
-                        "latitude": coordinates.get("latitude"),
-                        "longitude": coordinates.get("longitude"),
+
                         "sensor_id": sensor_id,
-                        "parameter": parameter.get("name"),
+
+                        "station": location.get("name")
+                        or f"Station {location_id}",
+
+                        "city": location.get("locality"),
+
+                        "pollutant": parameter.get("name"),
+
+                        "timestamp": timestamp,
+
+                        "value": value,
+
                         "unit": parameter.get("units"),
-                        "value": measurement.get("value"),
-                        "datetime_utc": timestamp,
-                        "source": "OpenAQ API v3"
+
+                        "latitude": point.get("latitude"),
+
+                        "longitude": point.get("longitude"),
+
+                        "source": "OpenAQ API v3",
+
                     })
 
         return collected
+
+    def close(self):
+        self.session.close()
