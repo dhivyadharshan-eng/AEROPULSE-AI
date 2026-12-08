@@ -197,7 +197,8 @@ st.write(
     "average measured concentration. Marker size represents observation count."
 )
 
-map_figure = px.scatter_mapbox(
+
+map_figure = px.scatter_map(
     station_summary,
     lat="latitude",
     lon="longitude",
@@ -220,6 +221,7 @@ map_figure = px.scatter_mapbox(
     color_continuous_scale="YlOrRd",
     zoom=4,
     height=620,
+    map_style="open-street-map",
     labels={
         "average_value": f"Average ({selected_unit})",
         "observations": "Observation count",
@@ -228,11 +230,14 @@ map_figure = px.scatter_mapbox(
 )
 
 map_figure.update_layout(
-    mapbox_style="open-street-map",
     margin={"r": 0, "t": 15, "l": 0, "b": 0},
 )
 
-st.plotly_chart(map_figure, use_container_width=True)
+st.plotly_chart(
+    map_figure,
+    use_container_width=True,
+)
+
 
 st.caption(
     "Stations without valid coordinates are excluded from the map, "
