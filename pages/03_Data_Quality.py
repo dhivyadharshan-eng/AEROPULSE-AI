@@ -1,69 +1,185 @@
 
 import streamlit as st
+import pandas as pd
 
-from modules.data_cleaning import (
-    clean_openaq_data,
-    save_processed_data
-)
+from modules.data_cleaning import clean_openaq_data
+
 
 st.set_page_config(
-    page_title="Data Quality | AEROPULSE AI",
-    page_icon="🧹",
-    layout="wide"
+    page_title="Data Quality | AeroPulse AI",
+    page_icon="🔍",
+    layout="wide",
 )
 
-st.title("🧹 Data Quality & Preprocessing")
+st.title("🔍 Data Quality & Validation")
 
 st.caption(
-    "Validate and clean real-world OpenAQ measurements."
+    "Quality assessment of real-world OpenAQ observations."
 )
 
-if st.button("Run Data Validation", type="primary"):
+st.info(
+    "This page processes only real OpenAQ API observations. "
+    "Historical uploads, virtual IoT readings and AI predictions "
+    "are kept separate."
+)
 
-    with st.spinner("Validating raw observations..."):
+if st.button("Run Data Quality Analysis", type="primary"):
 
-        cleaned, report = clean_openaq_data()
+    with st.spinner("Validating and processing OpenAQ observations..."):
 
-    if cleaned.empty:
+        try:
+            cleaned, report = clean_openaq_data()
 
-        st.warning("No valid OpenAQ observations found.")
+            st.session_state["quality_data"] = cleaned
+            st.session_state["quality_report"] = report
 
-    else:
+            st.success("Data quality analysis completed.")
 
-        path = save_processed_data(cleaned)
+        except Exception as error:
+            st.error(f"Data processing failed: {error}")
 
-        st.success("Data validation completed.")
 
-        a, b, c, d = st.columns(4)
+if "quality_report" not in st.session_state:
 
-        a.metric("Total", report["total"])
+    st.warning(
+        "Click 'Run Data Quality Analysis' to inspect the data."
+    )
 
-        b.metric("Valid", report["valid"])
+else:
 
-        c.metric("Invalid", report["invalid"])
+    cleaned = st.session_state["quality_data"]
+    report = st.session_state["quality_report"]
 
-        d.metric(
-            "Quality",
-            f"{report['valid_percentage']}%"
+    total = report.get("total", 0)
+    valid = report.get("valid", 0)
+    invalid = report.get("invalid", 0)
+    percentage = report.get("valid_percentage", 0)
+
+    st.subheader("Overall Data Quality")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("Total observations", f"{total:,}")
+    col2.metric("Valid observations", f"{valid:,}")
+    col3.metric("Invalid observations", f"{invalid:,}")
+    col4.metric("Valid data", f"{percentage:.2f}%")
+
+    st.progress(
+        min(max(float(percentage) / 100, 0.0), 1.0)
+    )
+
+    st.divider()
+
+    st.subheader("Validation Issue Breakdown")
+
+    issues = report.get("issues", {})
+
+    if issues:
+
+        issue_df = pd.DataFrame(
+            [
+                {
+                    "Validation issue": name.replace("_", " ").title(),
+                    "Affected records": count,
+                }
+                for name, count in issues.items()
+            ]
         )
 
-        st.subheader("Validation Report")
+        issue_df = issue_df.sort_values(
+            "Affected records",
+            ascending=False,
+        )
 
-        st.json(report)
+        st.dataframe(
+            issue_df,
+            use_container_width=True,
+            hide_index=True,
+        )
 
-        st.subheader("Processed Measurements")
+        st.caption(
+            "Issue counts can overlap: one observation may have "
+            "more than one validation problem."
+        )
+
+    else:
+        st.info("No validation issues were reported.")
+
+    st.divider()
+
+    st.subheader("Cleaning Results")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Processed observations",
+        f"{report.get('cleaned_records', 0):,}",
+    )
+
+    col2.metric(
+        "Excluded observations",
+        f"{report.get('removed_records', 0):,}",
+    )
+
+    col3.metric(
+        "Potential outliers",
+        f"{report.get('potential_outliers', 0):,}",
+    )
+
+    st.caption(
+        "Potential outliers are flagged for investigation. "
+        "They are not automatically removed."
+    )
+
+    st.divider()
+
+    if not cleaned.empty:
+
+        st.subheader("Potential Outlier Records")
+
+        outliers = cleaned[
+            cleaned["is_potential_outlier"]
+        ]
+
+        if outliers.empty:
+            st.success("No potential outliers detected.")
+
+        else:
+            st.dataframe(
+                outliers,
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        st.divider()
+
+        st.subheader("Processed OpenAQ Observations")
+
+        st.write(
+            f"Showing {len(cleaned):,} processed observations."
+        )
 
         st.dataframe(
             cleaned,
             use_container_width=True,
-            hide_index=True
+            hide_index=True,
         )
+
+        csv_data = cleaned.to_csv(
+            index=False
+        ).encode("utf-8")
 
         st.download_button(
-            "Download Cleaned Dataset",
-            cleaned.to_csv(index=False),
-            file_name="aeropulse_cleaned.csv",
-            mime="text/csv"
+            label="Download Processed Data (CSV)",
+            data=csv_data,
+            file_name="aeropulse_openaq_cleaned.csv",
+            mime="text/csv",
         )
 
-        st.caption(f"Saved processed dataset: {path}")
+    else:
+        st.warning("No valid OpenAQ observations are available.")
+
+    with st.expander("Processing Notes"):
+
+        for note in report.get("processing_notes", []):
+            st.write(f"• {note}")
