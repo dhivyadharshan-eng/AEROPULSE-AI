@@ -211,10 +211,11 @@ trend_choice = st.radio(
     horizontal=True,
 )
 
+
 frequency_map = {
     "Daily": "D",
     "Weekly": "W",
-    "Monthly": "ME",
+    "Monthly": "M",
 }
 
 trend = pollutant_trend(
