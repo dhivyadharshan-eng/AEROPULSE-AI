@@ -90,6 +90,7 @@ def station_comparison(df):
     )
 
 
+
 def pollutant_trend(df, frequency="D"):
 
     data = prepare_data(df)
@@ -97,17 +98,30 @@ def pollutant_trend(df, frequency="D"):
     if data.empty:
         return pd.DataFrame()
 
-    frequency = frequency.upper()
+    # Convert monthly aliases to the format expected by Period.
+    frequency = str(frequency).upper().strip()
 
-    if frequency not in ["D", "W", "ME"]:
+    frequency_aliases = {
+        "D": "D",
+        "W": "W",
+        "M": "M",
+        "ME": "M",
+        "MONTHLY": "M",
+        "DAILY": "D",
+        "WEEKLY": "W",
+    }
+
+    if frequency not in frequency_aliases:
         raise ValueError(
-            "Frequency must be D (daily), W (weekly), or ME (monthly)."
+            "Frequency must be D (daily), W (weekly), or M (monthly)."
         )
+
+    period_frequency = frequency_aliases[frequency]
 
     data["period"] = (
         data["timestamp"]
         .dt.tz_convert(None)
-        .dt.to_period(frequency)
+        .dt.to_period(period_frequency)
         .dt.to_timestamp()
     )
 
