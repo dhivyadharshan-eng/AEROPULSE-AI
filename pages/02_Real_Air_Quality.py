@@ -4,6 +4,7 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
+from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
 
 from modules.openaq_collector import run_collection
@@ -25,8 +26,13 @@ st.set_page_config(
 st.title("🌍 Real-World Air Quality Monitoring")
 
 st.caption(
-    "Live environmental observations collected through OpenAQ API v3."
+    "Live environmental observations collected through OpenAQ API v3. "
+    "New observations are automatically collected and stored."
 )
+
+# --------------------------------------------------
+# 1. INITIALIZE DATABASE
+# --------------------------------------------------
 
 initialize_openaq_database()
 
@@ -35,6 +41,10 @@ api_key = os.getenv("OPENAQ_API_KEY", "")
 if not api_key:
     st.error("Configure OPENAQ_API_KEY in your environment.")
     st.stop()
+
+# --------------------------------------------------
+# 2. MONITORING CONFIGURATION
+# --------------------------------------------------
 
 with st.sidebar:
 
@@ -63,18 +73,50 @@ with st.sidebar:
         index=2
     )
 
-    fetch = st.button(
-        "Fetch Real API Data",
+    st.divider()
+
+    fetch_now = st.button(
+        "🔄 Fetch Now",
         type="primary",
         use_container_width=True
     )
 
-if fetch:
+    st.caption(
+        "Automatic collection runs when this page is opened, "
+        "subject to a 10-minute session cooldown."
+    )
+
+# --------------------------------------------------
+# 3. AUTOMATIC DATA COLLECTION
+# --------------------------------------------------
+
+COOLDOWN_MINUTES = 10
+
+now = datetime.now(timezone.utc)
+
+last_attempt = st.session_state.get(
+    "openaq_last_attempt"
+)
+
+should_auto_fetch = (
+    last_attempt is None
+    or now - last_attempt >= timedelta(
+        minutes=COOLDOWN_MINUTES
+    )
+)
+
+should_fetch = fetch_now or should_auto_fetch
+
+if should_fetch:
+
+    # Save attempt time before collection to prevent
+    # repeated API calls during Streamlit reruns.
+    st.session_state["openaq_last_attempt"] = now
 
     try:
 
         with st.spinner(
-            "Collecting real-world air-quality observations..."
+            "Fetching the latest real-world air-quality observations..."
         ):
 
             result = run_collection(
@@ -85,21 +127,73 @@ if fetch:
                 days
             )
 
-        st.success("Collection completed.")
+        st.success(
+            "OpenAQ collection completed successfully!"
+        )
 
-        st.json(result)
+        st.subheader("Latest Collection Results")
+
+        c1, c2, c3, c4 = st.columns(4)
+
+        c1.metric(
+            "Measurements Received",
+            f"{result['received']:,}"
+        )
+
+        c2.metric(
+            "New Records Saved",
+            f"{result['inserted']:,}"
+        )
+
+        c3.metric(
+            "Duplicates Ignored",
+            f"{result['duplicates']:,}"
+        )
+
+        c4.metric(
+            "Locations Found",
+            result["locations"]
+        )
+
+        st.session_state["openaq_last_result"] = result
 
     except Exception as exc:
 
-        st.error(f"Collection failed: {exc}")
+        st.error(
+            f"OpenAQ collection failed: {exc}"
+        )
+
+        st.info(
+            "Previously stored observations are preserved. "
+            "You can retry using Fetch Now."
+        )
+
+elif last_attempt is not None:
+
+    remaining = max(
+        0,
+        int(
+            COOLDOWN_MINUTES -
+            (now - last_attempt).total_seconds() / 60
+        )
+    )
+
+    st.info(
+        f"Automatic collection is in cooldown. "
+        f"Approximately {remaining} minute(s) remaining. "
+        "Use Fetch Now to collect immediately."
+    )
+
+# --------------------------------------------------
+# 4. LOAD ALL STORED OBSERVATIONS
+# --------------------------------------------------
 
 df = load_observations()
 
 if df.empty:
 
-    st.info(
-        "No OpenAQ observations stored. "
-        "Fetch data to begin monitoring."
+    st.warning(
+        "No OpenAQ observations are currently stored."
     )
 
     st.stop()
@@ -119,15 +213,23 @@ df = df.dropna(
     subset=["timestamp", "value"]
 )
 
+# --------------------------------------------------
+# 5. DATABASE SUMMARY
+# --------------------------------------------------
+
+st.divider()
+
+st.subheader("📊 Accumulated Air Quality Database")
+
 c1, c2, c3, c4 = st.columns(4)
 
 c1.metric(
-    "Total Observations",
+    "Total Stored Observations",
     f"{get_observation_count():,}"
 )
 
 c2.metric(
-    "Monitoring Stations",
+    "Monitoring Locations",
     df["location_id"].nunique()
 )
 
@@ -141,9 +243,29 @@ c4.metric(
     df["pollutant"].nunique()
 )
 
+# --------------------------------------------------
+# 6. LATEST OBSERVATION INFORMATION
+# --------------------------------------------------
+
+latest_observation = df["timestamp"].max()
+
+st.caption(
+    f"Latest observation timestamp (UTC): "
+    f"{latest_observation}"
+)
+
+st.caption(
+    f"Dashboard updated: "
+    f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}"
+)
+
+# --------------------------------------------------
+# 7. POLLUTANT TRENDS
+# --------------------------------------------------
+
 st.divider()
 
-st.subheader("Pollutant Trends")
+st.subheader("📈 Pollutant Trends")
 
 parameters = sorted(
     df["pollutant"].dropna().unique()
@@ -158,14 +280,20 @@ filtered = df[
     df["pollutant"] == selected
 ].copy()
 
-filtered = filtered.sort_values("timestamp")
+filtered = filtered.sort_values(
+    "timestamp"
+)
 
 fig = px.scatter(
     filtered,
     x="timestamp",
     y="value",
     color="station",
-    hover_data=["sensor_id", "unit", "city"],
+    hover_data=[
+        "sensor_id",
+        "unit",
+        "city"
+    ],
     title=f"{selected.upper()} – Actual OpenAQ Measurements",
     labels={
         "timestamp": "Observation time (UTC)",
@@ -185,12 +313,16 @@ st.plotly_chart(
 )
 
 st.caption(
-    "Points represent individual measurements. "
-    "Different stations and sensors may have different "
-    "sampling intervals and units."
+    "Each point represents an individual air-quality measurement. "
+    "Different stations and sensors may have different sampling "
+    "intervals and measurement units."
 )
 
-st.subheader("Monitoring Stations")
+# --------------------------------------------------
+# 8. MONITORING STATIONS
+# --------------------------------------------------
+
+st.subheader("📍 Monitoring Stations")
 
 stations = (
     df.groupby(
@@ -210,29 +342,54 @@ st.dataframe(
     hide_index=True
 )
 
-st.subheader("Collection History")
+# --------------------------------------------------
+# 9. COLLECTION HISTORY
+# --------------------------------------------------
+
+st.subheader("🕒 Collection History")
 
 logs = get_collection_logs()
 
 if not logs.empty:
+
     st.dataframe(
         logs,
         use_container_width=True,
         hide_index=True
     )
-else:
-    st.info("No collection history available.")
 
-st.subheader("Raw API Observations")
+else:
+
+    st.info(
+        "No collection history available."
+    )
+
+# --------------------------------------------------
+# 10. RAW OBSERVATIONS
+# --------------------------------------------------
+
+st.subheader("🗃️ All Stored OpenAQ Observations")
+
+st.caption(
+    "This table contains accumulated observations, "
+    "including records from previous collection sessions."
+)
 
 st.dataframe(
-    df,
+    df.sort_values(
+        "timestamp",
+        ascending=False
+    ),
     use_container_width=True,
     hide_index=True
 )
 
+# --------------------------------------------------
+# 11. DOWNLOAD DATA
+# --------------------------------------------------
+
 st.download_button(
-    "Download OpenAQ observations",
+    "⬇️ Download All OpenAQ Observations",
     df.to_csv(index=False),
     file_name="aeropulse_openaq_data.csv",
     mime="text/csv"
