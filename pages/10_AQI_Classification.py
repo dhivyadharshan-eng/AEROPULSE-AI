@@ -158,12 +158,18 @@ else:
 
         st.subheader("Latest Eligible Station AQI")
 
-        for _, row in latest.iterrows():
-            st.metric(
-                label=f"{row['station']} — {row['city']}",
-                value=int(row["overall_aqi"]),
-                delta=row["category"],
-            )
+       for _, row in latest.iterrows():
+    station_label = str(row["station"])
+    city = row.get("city")
+
+    if city is not None and str(city).strip().lower() not in ("", "nan", "none"):
+        station_label += f" — {city}"
+
+    st.metric(
+        label=station_label,
+        value=int(row["overall_aqi"]),
+        delta=row["category"],
+    )
             st.caption(
                 f"Dominant pollutant: {row['dominant_pollutant']}. "
                 f"{row['health_impact']}"
