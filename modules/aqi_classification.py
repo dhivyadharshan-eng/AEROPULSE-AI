@@ -217,12 +217,17 @@ def _daily_sensor_averages(group, pollutant):
     if daily.empty:
         return pd.DataFrame()
 
-    daily = daily.reset_index()
+   
+daily = daily.reset_index()
 
-    if "date" not in daily.columns:
-        daily = daily.rename(columns={"index": "date"})
+# The index can be named either "timestamp" or "date".
+# Normalize it to "date" for the downstream AQI calculations.
+if "date" not in daily.columns:
+    index_column = daily.columns[0]
+    daily = daily.rename(columns={index_column: "date"})
 
-    return daily
+return daily
+
 
 
 def build_cpcb_aqi(prepared):
