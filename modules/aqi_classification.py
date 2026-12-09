@@ -214,8 +214,19 @@ def _daily_sensor_averages(group, pollutant):
 
         daily["valid_hours"] = 6
 
+    
     if daily.empty:
         return pd.DataFrame()
+
+    # Normalize the aggregation index to a date column.
+    daily = daily.reset_index()
+
+    if "date" not in daily.columns:
+        index_column = daily.columns[0]
+        daily = daily.rename(columns={index_column: "date"})
+
+    return daily
+
 
    
 daily = daily.reset_index()
