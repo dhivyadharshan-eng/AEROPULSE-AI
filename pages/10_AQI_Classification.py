@@ -50,6 +50,11 @@ if prepared.empty:
     st.warning("No usable real OpenAQ observations are available.")
     st.stop()
 
+
+# --------------------------------------------------
+# 1. AQI DATA AVAILABILITY
+# --------------------------------------------------
+
 st.subheader("1. AQI Data Availability")
 
 c1, c2, c3 = st.columns(3)
@@ -75,6 +80,12 @@ c3.metric(
 )
 
 st.divider()
+
+
+# --------------------------------------------------
+# 2. POLLUTANT SUB-INDICES
+# --------------------------------------------------
+
 st.subheader("2. Pollutant Sub-Indices")
 
 if subindices.empty:
@@ -82,6 +93,7 @@ if subindices.empty:
         "No pollutant sub-indices could be calculated. "
         "Check whether the OpenAQ measurements use CPCB-compatible units."
     )
+
 else:
     st.caption(
         "Sub-indices are calculated from the required averaging periods: "
@@ -122,10 +134,17 @@ else:
     st.plotly_chart(fig, use_container_width=True)
 
 st.divider()
+
+
+# --------------------------------------------------
+# 3. OVERALL STATION AQI
+# --------------------------------------------------
+
 st.subheader("3. Overall Station AQI")
 
 if overall.empty:
     st.info("No station-level daily AQI results could be generated.")
+
 else:
     valid_overall = overall[
         overall["overall_aqi_eligible"]
@@ -150,6 +169,7 @@ else:
     )
 
     if not valid_overall.empty:
+
         latest = (
             valid_overall.sort_values("date")
             .groupby("station")
@@ -158,18 +178,18 @@ else:
 
         st.subheader("Latest Eligible Station AQI")
 
-       for _, row in latest.iterrows():
-    station_label = str(row["station"])
-    city = row.get("city")
+        for _, row in latest.iterrows():
 
-    if city is not None and str(city).strip().lower() not in ("", "nan", "none"):
-        station_label += f" — {city}"
+            # Use station name directly.
+            # This avoids displaying missing city values as "nan".
+            station_label = str(row["station"])
 
-    st.metric(
-        label=station_label,
-        value=int(row["overall_aqi"]),
-        delta=row["category"],
-    )
+            st.metric(
+                label=station_label,
+                value=int(row["overall_aqi"]),
+                delta=row["category"],
+            )
+
             st.caption(
                 f"Dominant pollutant: {row['dominant_pollutant']}. "
                 f"{row['health_impact']}"
@@ -191,12 +211,19 @@ else:
         st.plotly_chart(chart, use_container_width=True)
 
 st.divider()
+
+
+# --------------------------------------------------
+# 4. UNSUPPORTED OR EXCLUDED MEASUREMENTS
+# --------------------------------------------------
+
 st.subheader("4. Unsupported or Excluded Measurements")
 
 if excluded.empty:
     st.success(
         "No unsupported pollutant or unit combinations were found."
     )
+
 else:
     st.caption(
         "These readings are not used in CPCB sub-index calculations. "
@@ -210,21 +237,45 @@ else:
     )
 
 st.divider()
+
+
+# --------------------------------------------------
+# 5. CPCB CATEGORY REFERENCE
+# --------------------------------------------------
+
 st.subheader("5. CPCB Category Reference")
 
 reference = [
-    {"Category": "Good", "AQI range": "0–50",
-     "Health impact": "Minimal impact"},
-    {"Category": "Satisfactory", "AQI range": "51–100",
-     "Health impact": "Minor discomfort to sensitive people"},
-    {"Category": "Moderate", "AQI range": "101–200",
-     "Health impact": "Discomfort for sensitive groups"},
-    {"Category": "Poor", "AQI range": "201–300",
-     "Health impact": "Breathing discomfort on prolonged exposure"},
-    {"Category": "Very Poor", "AQI range": "301–400",
-     "Health impact": "Increased risk of respiratory illness"},
-    {"Category": "Severe", "AQI range": "401–500",
-     "Health impact": "Serious respiratory health impacts"},
+    {
+        "Category": "Good",
+        "AQI range": "0–50",
+        "Health impact": "Minimal impact",
+    },
+    {
+        "Category": "Satisfactory",
+        "AQI range": "51–100",
+        "Health impact": "Minor discomfort to sensitive people",
+    },
+    {
+        "Category": "Moderate",
+        "AQI range": "101–200",
+        "Health impact": "Discomfort for sensitive groups",
+    },
+    {
+        "Category": "Poor",
+        "AQI range": "201–300",
+        "Health impact": "Breathing discomfort on prolonged exposure",
+    },
+    {
+        "Category": "Very Poor",
+        "AQI range": "301–400",
+        "Health impact": "Increased risk of respiratory illness",
+    },
+    {
+        "Category": "Severe",
+        "AQI range": "401–500",
+        "Health impact": "Serious respiratory health impacts",
+    },
 ]
 
 st.dataframe(
@@ -234,6 +285,11 @@ st.dataframe(
 )
 
 st.divider()
+
+
+# --------------------------------------------------
+# 6. DOWNLOAD REPORTS
+# --------------------------------------------------
 
 if not subindices.empty:
     st.download_button(
@@ -250,6 +306,11 @@ if not overall.empty:
         file_name="aeropulse_cpcb_station_aqi.csv",
         mime="text/csv",
     )
+
+
+# --------------------------------------------------
+# FOOTER
+# --------------------------------------------------
 
 st.caption(
     "Reference: Central Pollution Control Board, About National "
