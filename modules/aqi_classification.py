@@ -1,21 +1,23 @@
 
-"""Phase 4C — Indian CPCB AQI classification.
+"""
+AEROPULSE AI - Phase 4C
+Indian CPCB AQI Classification
 
-Uses compatible real OpenAQ measurements only.
-Raw observations are never modified.
+Uses real OpenAQ observations only.
+Does not modify the original database.
 
-24-hour pollutants require at least 18 valid hourly averages.
-8-hour pollutants require at least 6 valid hourly averages.
-Overall AQI requires at least 3 pollutants, including PM2.5 or PM10.
+24-hour pollutants: minimum 18 valid hourly averages.
+8-hour pollutants: minimum 6 valid hourly averages.
+Overall AQI: minimum 3 valid pollutants, including PM2.5 or PM10.
 """
 
 import numpy as np
 import pandas as pd
 
 
-# CPCB concentration breakpoints and corresponding AQI breakpoints.
-# Severe concentrations are open-ended in the published table.
-# For that range, 401 is reported as a lower-bound sub-index only.
+# CPCB concentration and AQI breakpoints.
+# Concentrations at or above the final breakpoint are reported
+# as a lower-bound Severe sub-index (401), not an exact value.
 
 CPCB_BREAKPOINTS = {
     "pm25": {
@@ -68,6 +70,7 @@ CPCB_BREAKPOINTS = {
     },
 }
 
+
 CATEGORY_RANGES = [
     (0, 50, "Good"),
     (51, 100, "Satisfactory"),
@@ -77,6 +80,7 @@ CATEGORY_RANGES = [
     (401, 500, "Severe"),
 ]
 
+
 HEALTH_IMPACTS = {
     "Good": "Minimal impact.",
     "Satisfactory": "Minor breathing discomfort to sensitive people.",
@@ -84,9 +88,7 @@ HEALTH_IMPACTS = {
         "Breathing discomfort to people with lung disease, "
         "asthma, children and older adults."
     ),
-    "Poor": (
-        "Breathing discomfort to people on prolonged exposure."
-    ),
+    "Poor": "Breathing discomfort on prolonged exposure.",
     "Very Poor": (
         "Increased risk of respiratory illness on prolonged exposure."
     ),
@@ -98,7 +100,7 @@ HEALTH_IMPACTS = {
 
 
 def normalize_unit(unit):
-    """Normalize common spellings without converting physical units."""
+    """Normalize unit spelling without converting physical units."""
 
     value = str(unit).strip().lower()
     value = value.replace("μ", "µ").replace(" ", "")
@@ -106,17 +108,15 @@ def normalize_unit(unit):
 
     aliases = {
         "µg/m3": "ug/m3",
-        "μg/m3": "ug/m3",
         "ug/m^3": "ug/m3",
         "mg/m^3": "mg/m3",
-        "mg/m3": "mg/m3",
     }
 
     return aliases.get(value, value)
 
 
 def calculate_subindex(pollutant, concentration):
-    """Calculate CPCB pollutant sub-index using linear interpolation."""
+    """Calculate a pollutant sub-index using linear interpolation."""
 
     pollutant = str(pollutant).strip().lower()
 
@@ -132,23 +132,21 @@ def calculate_subindex(pollutant, concentration):
         return np.nan
 
     config = CPCB_BREAKPOINTS[pollutant]
-    concentration_points = config["concentration"]
-    index_points = config["index"]
+    concentrations = config["concentration"]
+    indices = config["index"]
 
-    if concentration >= concentration_points[-1]:
-        # The CPCB table specifies an open-ended Severe category.
-        # Do not invent an upper concentration breakpoint.
+    if concentration >= concentrations[-1]:
         return 401
 
     return int(round(np.interp(
         concentration,
-        concentration_points,
-        index_points,
+        concentrations,
+        indices,
     )))
 
 
 def get_aqi_category(aqi):
-    """Return the six-category CPCB AQI label."""
+    """Return the CPCB AQI category."""
 
     if pd.isna(aqi):
         return "Unavailable"
@@ -161,24 +159,39 @@ def get_aqi_category(aqi):
 
 
 def _daily_sensor_averages(group, pollutant):
-    """Build daily CPCB-compatible averages from hourly sensor values."""
+    """
+    Convert one sensor's observations into daily CPCB-compatible averages.
+
+    The returned DataFrame always contains:
+    date, concentration, valid_hours.
+    """
 
     config = CPCB_BREAKPOINTS[pollutant]
     averaging_hours = config["averaging_hours"]
 
     frame = group.copy()
+
     frame["timestamp"] = pd.to_datetime(
-        frame["timestamp"], utc=True, errors="coerce"
-    )
-    frame["value"] = pd.to_numeric(
-        frame["value"], errors="coerce"
+        frame["timestamp"],
+        utc=True,
+        errors="coerce",
     )
 
-    frame = frame.dropna(subset=["timestamp", "value"])
+    frame["value"] = pd.to_numeric(
+        frame["value"],
+        errors="coerce",
+    )
+
+    frame = frame.dropna(
+        subset=["timestamp", "value"]
+    )
 
     if frame.empty:
-        return pd.DataFrame()
+        return pd.DataFrame(
+            columns=["date", "concentration", "valid_hours"]
+        )
 
+    # Aggregate measurements into hourly averages.
     hourly = (
         frame.set_index("timestamp")["value"]
         .resample("h")
@@ -186,69 +199,78 @@ def _daily_sensor_averages(group, pollutant):
     )
 
     if averaging_hours == 24:
+
+        # CPCB 24-hour averaging:
+        # Require at least 18 valid hourly averages per day.
         daily = hourly.resample("D").agg(
             concentration="mean",
             valid_hours="count",
         )
 
-        daily = daily[daily["valid_hours"] >= 18]
+        daily = daily[
+            daily["valid_hours"] >= 18
+        ]
+
+        daily = daily.reset_index()
+
+        # Reset index normally produces a timestamp column.
+        daily = daily.rename(
+            columns={"timestamp": "date"}
+        )
 
     else:
+
+        # CPCB 8-hour averaging:
+        # Require at least 6 valid hourly averages.
         rolling = hourly.rolling(
-            "8h",
+            window="8h",
             min_periods=6,
         ).mean()
 
-        valid = rolling.dropna().to_frame("concentration")
+        valid = rolling.dropna().to_frame(
+            name="concentration"
+        )
+
         if valid.empty:
-            return pd.DataFrame()
+            return pd.DataFrame(
+                columns=["date", "concentration", "valid_hours"]
+            )
 
         valid["date"] = valid.index.floor("D")
 
-        # Use the latest available valid 8-hour average per day.
+        # Use the latest valid 8-hour average for each day.
         daily = (
             valid.groupby("date")
             .tail(1)
-            .set_index("date")
+            .reset_index(drop=True)
         )
 
         daily["valid_hours"] = 6
 
-    
-    if daily.empty:
-        return pd.DataFrame()
+    # Ensure consistent output columns.
+    required_columns = [
+        "date",
+        "concentration",
+        "valid_hours",
+    ]
 
-    # Normalize the aggregation index to a date column.
-    daily = daily.reset_index()
+    for column in required_columns:
+        if column not in daily.columns:
+            raise ValueError(
+                f"Daily aggregation did not produce {column}"
+            )
 
-    if "date" not in daily.columns:
-        index_column = daily.columns[0]
-        daily = daily.rename(columns={index_column: "date"})
-
-    return daily
-
-
-   
-daily = daily.reset_index()
-
-# The index can be named either "timestamp" or "date".
-# Normalize it to "date" for the downstream AQI calculations.
-if "date" not in daily.columns:
-    index_column = daily.columns[0]
-    daily = daily.rename(columns={index_column: "date"})
-
-return daily
-
+    return daily[required_columns]
 
 
 def build_cpcb_aqi(prepared):
-    """Calculate pollutant sub-indices and eligible station AQI values.
+    """
+    Calculate pollutant sub-indices and eligible station AQI values.
 
     Returns:
-        subindices: station/date/pollutant sub-index table
-        overall: station/date AQI table, only when CPCB minimum
-                 pollutant requirements are met
-        excluded: records excluded due to unsupported units/pollutants
+        subindices: pollutant sub-index records
+        overall: station/day AQI records
+        excluded: unsupported pollutant/unit combinations
     """
 
     empty = pd.DataFrame()
@@ -259,17 +281,27 @@ def build_cpcb_aqi(prepared):
     data = prepared.copy()
 
     required = [
-        "timestamp", "value", "pollutant", "unit", "sensor_id"
+        "timestamp",
+        "value",
+        "pollutant",
+        "unit",
+        "sensor_id",
     ]
 
-    missing = [column for column in required if column not in data.columns]
+    missing = [
+        column for column in required
+        if column not in data.columns
+    ]
+
     if missing:
         raise ValueError(
             f"Prepared observations are missing columns: {missing}"
         )
 
     if "location_id" not in data.columns:
-        data["location_id"] = data.get("station", "Unknown")
+        data["location_id"] = data.get(
+            "station", "Unknown"
+        )
 
     if "station" not in data.columns:
         data["station"] = "Unknown station"
@@ -278,14 +310,22 @@ def build_cpcb_aqi(prepared):
         data["city"] = "Unknown"
 
     data["pollutant"] = (
-        data["pollutant"].astype(str).str.strip().str.lower()
+        data["pollutant"]
+        .astype(str)
+        .str.strip()
+        .str.lower()
     )
-    data["normalized_unit"] = data["unit"].apply(normalize_unit)
+
+    data["normalized_unit"] = data["unit"].apply(
+        normalize_unit
+    )
 
     supported_rows = []
     excluded_rows = []
 
+    # Keep only supported pollutants with compatible units.
     for _, row in data.iterrows():
+
         pollutant = row["pollutant"]
 
         if pollutant not in CPCB_BREAKPOINTS:
@@ -303,8 +343,7 @@ def build_cpcb_aqi(prepared):
                 "pollutant": pollutant,
                 "unit": row["unit"],
                 "reason": (
-                    f"Unit mismatch; CPCB breakpoint requires "
-                    f"{expected_unit}"
+                    f"Unit mismatch; required unit is {expected_unit}"
                 ),
             })
             continue
@@ -312,22 +351,25 @@ def build_cpcb_aqi(prepared):
         supported_rows.append(row.to_dict())
 
     if not supported_rows:
-        return (
-            empty,
-            empty,
-            pd.DataFrame(excluded_rows).drop_duplicates(),
+        excluded = (
+            pd.DataFrame(excluded_rows).drop_duplicates()
+            if excluded_rows else empty
         )
+        return empty, empty, excluded
 
     supported = pd.DataFrame(supported_rows)
 
     results = []
 
-    metadata = ["location_id", "station", "city", "sensor_id"]
-
+    # Calculate daily sub-indices separately for each sensor.
     for (sensor_id, pollutant), group in supported.groupby(
         ["sensor_id", "pollutant"]
     ):
-        daily = _daily_sensor_averages(group, pollutant)
+
+        daily = _daily_sensor_averages(
+            group,
+            pollutant,
+        )
 
         if daily.empty:
             continue
@@ -335,6 +377,7 @@ def build_cpcb_aqi(prepared):
         first = group.iloc[0]
 
         for _, row in daily.iterrows():
+
             subindex = calculate_subindex(
                 pollutant,
                 row["concentration"],
@@ -360,17 +403,23 @@ def build_cpcb_aqi(prepared):
     subindices = pd.DataFrame(results)
 
     if subindices.empty:
-        return (
-            subindices,
-            empty,
-            pd.DataFrame(excluded_rows).drop_duplicates(),
+        excluded = (
+            pd.DataFrame(excluded_rows).drop_duplicates()
+            if excluded_rows else empty
         )
+        return subindices, empty, excluded
 
-    # Multiple sensors measuring the same pollutant at a station
-    # are summarized before calculating station AQI.
+    # Aggregate multiple sensors measuring the same pollutant
+    # at the same station and date.
     station_pollutants = (
         subindices.groupby(
-            ["location_id", "station", "city", "date", "pollutant"],
+            [
+                "location_id",
+                "station",
+                "city",
+                "date",
+                "pollutant",
+            ],
             dropna=False,
         )
         .agg(
@@ -385,33 +434,53 @@ def build_cpcb_aqi(prepared):
 
     overall_rows = []
 
-    for (location_id, station, city, date), group in (
-        station_pollutants.groupby(
-            ["location_id", "station", "city", "date"],
-            dropna=False,
-        )
+    for (
+        location_id,
+        station,
+        city,
+        date,
+    ), group in station_pollutants.groupby(
+        ["location_id", "station", "city", "date"],
+        dropna=False,
     ):
+
         pollutant_count = group["pollutant"].nunique()
 
         has_particulate = bool(
-            group["pollutant"].isin(["pm25", "pm10"]).any()
+            group["pollutant"].isin(
+                ["pm25", "pm10"]
+            ).any()
         )
 
-        eligible = pollutant_count >= 3 and has_particulate
+        eligible = (
+            pollutant_count >= 3
+            and has_particulate
+        )
 
         if eligible:
+
             aqi = int(group["sub_index"].max())
+
             category = get_aqi_category(aqi)
+
             dominant = group.loc[
-                group["sub_index"].idxmax(), "pollutant"
+                group["sub_index"].idxmax(),
+                "pollutant",
             ]
-            health_impact = HEALTH_IMPACTS[category]
+
+            health_impact = HEALTH_IMPACTS.get(
+                category,
+                "Health impact unavailable.",
+            )
+
         else:
+
             aqi = np.nan
             category = "Insufficient data"
             dominant = "Unavailable"
+
             health_impact = (
-                "Overall AQI not calculated: at least three valid "
+                "Overall AQI not calculated. At least three valid "
                 "pollutants, including PM2.5 or PM10, are required."
             )
 
@@ -433,8 +502,7 @@ def build_cpcb_aqi(prepared):
 
     excluded = (
         pd.DataFrame(excluded_rows).drop_duplicates()
-        if excluded_rows
-        else empty
+        if excluded_rows else empty
     )
 
     return subindices, overall, excluded
