@@ -1,8 +1,5 @@
 
 """AEROPULSE AI — Phase 4B and 4E
-Experimental forecasting and model evaluation.
-
-Uses real OpenAQ observations only.
 """
 
 import numpy as np
@@ -12,6 +9,7 @@ import streamlit as st
 
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 from modules.openaq_preparation import (
     load_raw_openaq,
@@ -20,8 +18,8 @@ from modules.openaq_preparation import (
 
 from modules.model_evaluation import (
     calculate_metrics,
-    compare_models,
     build_prediction_comparison,
+    compare_models,
     get_best_model,
 )
 
@@ -32,23 +30,29 @@ st.set_page_config(
     layout="wide",
 )
 
-st.title("🤖 Experimental Air Quality Forecasting")
+st.title("🤖 AEROPULSE AI — Pollution Forecasting")
 
 st.caption(
-    "Phase 4B — Forecasting | Phase 4E — Model Evaluation"
+    "Phase 4B: Experimental forecasting | "
+    "Phase 4E: Model evaluation"
 )
 
 st.warning(
-    "Experimental predictions only. These estimates are not "
-    "official AQI forecasts or public-health advice."
+    "Experimental research predictions only. "
+    "These results are not official air-quality forecasts "
+    "or public-health advice."
 )
 
 st.info(
-    "Only real OpenAQ observations are used. Virtual IoT readings, "
-    "historical CSV uploads and existing predictions are excluded. "
-    "The original database is not modified."
+    "Only real OpenAQ observations are used. "
+    "Virtual IoT readings, manually uploaded CSV data, "
+    "and previously generated predictions are excluded."
 )
 
+
+# --------------------------------------------------
+# CONFIGURATION
+# --------------------------------------------------
 
 FEATURES = [
     "lag_0",
@@ -61,6 +65,10 @@ FEATURES = [
     "hour_cos",
 ]
 
+
+# --------------------------------------------------
+# HOURLY DATA PREPARATION
+# --------------------------------------------------
 
 def make_hourly_series(group):
 
@@ -84,12 +92,25 @@ def make_hourly_series(group):
     if data.empty:
         return pd.Series(dtype=float)
 
-    return (
+    hourly = (
         data.set_index("timestamp")["value"]
         .resample("h")
         .mean()
     )
 
+    index = pd.date_range(
+        start=hourly.index.min().floor("h"),
+        end=hourly.index.max().floor("h"),
+        freq="h",
+        tz="UTC",
+    )
+
+    return hourly.reindex(index)
+
+
+# --------------------------------------------------
+# FEATURE ENGINEERING
+# --------------------------------------------------
 
 def make_features(hourly):
 
@@ -118,6 +139,10 @@ def make_features(hourly):
 
     return frame
 
+
+# --------------------------------------------------
+# MODEL EXPERIMENT
+# --------------------------------------------------
 
 def run_experiment(data, pollutant, unit):
 
@@ -148,7 +173,7 @@ def run_experiment(data, pollutant, unit):
 
         supervised = features.dropna(
             subset=FEATURES + ["target"]
-        ).copy()
+        )
 
         if len(supervised) < 48:
             continue
@@ -158,8 +183,13 @@ def run_experiment(data, pollutant, unit):
         if split < 24 or len(supervised) - split < 8:
             continue
 
-        train_parts.append(supervised.iloc[:split])
-        test_parts.append(supervised.iloc[split:])
+        train_parts.append(
+            supervised.iloc[:split]
+        )
+
+        test_parts.append(
+            supervised.iloc[split:]
+        )
 
         eligible_sensors += 1
 
@@ -180,10 +210,11 @@ def run_experiment(data, pollutant, unit):
                 })
 
     if not train_parts or not test_parts:
+
         raise ValueError(
-            "Insufficient hourly history. At least 72 valid "
-            "hourly measurements and sufficient supervised "
-            "samples are required per sensor."
+            "Insufficient hourly history. "
+            "At least 72 observed hourly values and "
+            "enough consecutive samples are required."
         )
 
     train = pd.concat(train_parts).sort_index()
@@ -195,6 +226,7 @@ def run_experiment(data, pollutant, unit):
     X_test = test[FEATURES]
     y_test = test["target"]
 
+    # Models
     models = {
         "Linear Regression": LinearRegression(),
 
@@ -207,33 +239,62 @@ def run_experiment(data, pollutant, unit):
         ),
     }
 
-    results = {}
+    model_results = {}
     predictions = {}
 
+    # Train and evaluate
     for name, model in models.items():
 
         model.fit(X_train, y_train)
 
         predicted = model.predict(X_test)
 
-        results[name] = calculate_metrics(
-            y_test,
+        metrics = calculate_metrics(
+            y_test.to_numpy(),
             predicted,
         )
 
+        model_results[name] = metrics
+
         predictions[name] = predicted
 
-    # Persistence baseline.
+    # Persistence baseline
     baseline = X_test["lag_0"].to_numpy()
 
-    results["Persistence Baseline"] = calculate_metrics(
-        y_test,
-        baseline,
+    model_results["Persistence Baseline"] = (
+        calculate_metrics(
+            y_test.to_numpy(),
+            baseline,
+        )
     )
 
     predictions["Persistence Baseline"] = baseline
 
-    # Refit ML models using all historical supervised data.
+    # Build evaluation table
+    comparison_metrics = compare_models(
+        model_results
+    )
+
+    if comparison_metrics.empty:
+        raise ValueError(
+            "Model evaluation did not produce valid metrics."
+        )
+
+    best_model = get_best_model(
+        comparison_metrics
+    )
+
+    # Actual vs predicted
+    comparison = pd.DataFrame({
+        "Actual": y_test.to_numpy(),
+        **predictions,
+    })
+
+    comparison["Test Sample"] = np.arange(
+        1, len(comparison) + 1
+    )
+
+    # Train final models using all available history
     all_data = pd.concat(
         [train, test]
     ).sort_index()
@@ -250,38 +311,29 @@ def run_experiment(data, pollutant, unit):
         for item in forecast_rows:
 
             estimate = float(
-                model.predict(item["features"])[0]
+                model.predict(
+                    item["features"]
+                )[0]
             )
 
             forecasts.append({
-                "sensor_id": item["sensor_id"],
-                "model": name,
-                "last_observation_hour":
-                    item["last_observation_hour"],
-                "forecast_hour": (
+                "Sensor ID": item["sensor_id"],
+                "Model": name,
+                "Last Observation": (
+                    item["last_observation_hour"]
+                ),
+                "Forecast Hour": (
                     item["last_observation_hour"]
                     + pd.Timedelta(hours=1)
                 ),
-                "predicted_value": max(0.0, estimate),
+                "Predicted Value": max(0.0, estimate),
             })
 
-    # Model comparison.
-    metrics = compare_models(results)
-
-    # Preserve test timestamps.
-    comparison = pd.DataFrame({
-        "Timestamp": test.index,
-        "Actual": y_test.to_numpy(),
-    })
-
-    for name, predicted in predictions.items():
-        comparison[name] = predicted
-
     return {
-        "metrics": metrics,
-        "forecasts": pd.DataFrame(forecasts),
+        "metrics": comparison_metrics,
+        "best_model": best_model,
         "comparison": comparison,
-        "results": results,
+        "forecasts": pd.DataFrame(forecasts),
         "eligible_sensors": eligible_sensors,
         "training_rows": len(train),
         "testing_rows": len(test),
@@ -294,44 +346,83 @@ def run_experiment(data, pollutant, unit):
 
 try:
 
-    with st.spinner("Loading real OpenAQ observations..."):
+    with st.spinner(
+        "Loading real OpenAQ observations..."
+    ):
 
         raw = load_raw_openaq()
 
-        prepared = prepare_openaq_observations(raw)
+        prepared = prepare_openaq_observations(
+            raw
+        )
 
 except Exception as exc:
 
-    st.error(f"Could not load OpenAQ data: {exc}")
+    st.error(
+        f"Could not load OpenAQ observations: {exc}"
+    )
+
     st.stop()
 
 
 if prepared.empty:
 
-    st.warning("No usable real OpenAQ observations available.")
+    st.warning(
+        "No usable OpenAQ observations available."
+    )
+
+    st.stop()
+
+
+required_columns = {
+    "timestamp",
+    "value",
+    "pollutant",
+    "unit",
+    "sensor_id",
+}
+
+missing_columns = (
+    required_columns - set(prepared.columns)
+)
+
+if missing_columns:
+
+    st.error(
+        "Missing required columns: "
+        + ", ".join(sorted(missing_columns))
+    )
+
     st.stop()
 
 
 available = prepared[
-    prepared["pollutant"].isin(["pm25", "pm10"])
+    prepared["pollutant"].isin(
+        ["pm25", "pm10"]
+    )
 ].copy()
 
 
 if available.empty:
 
-    st.warning("No PM2.5 or PM10 observations available.")
+    st.warning(
+        "No PM2.5 or PM10 observations found."
+    )
+
     st.stop()
 
 
 # --------------------------------------------------
-# CONFIGURATION
+# FORECAST CONFIGURATION
 # --------------------------------------------------
 
 st.subheader("1. Forecast Configuration")
 
 pollutant = st.selectbox(
-    "Select pollutant",
-    sorted(available["pollutant"].unique()),
+    "Select Pollutant",
+    sorted(
+        available["pollutant"].dropna().unique()
+    ),
 )
 
 units = sorted(
@@ -343,49 +434,57 @@ units = sorted(
 
 if not units:
 
-    st.warning("No measurement units available.")
+    st.warning(
+        "No measurement units available."
+    )
+
     st.stop()
 
 
 unit = st.selectbox(
-    "Select measurement unit",
+    "Measurement Unit",
     units,
 )
 
-sensor_count = available[
+
+selected_data = available[
     (available["pollutant"] == pollutant)
     & (available["unit"] == unit)
-]["sensor_id"].nunique()
+]
 
+
+# --------------------------------------------------
+# DATASET METRICS
+# --------------------------------------------------
 
 a, b, c = st.columns(3)
 
 a.metric(
-    "Real OpenAQ records",
+    "OpenAQ Observations",
     f"{len(available):,}",
 )
 
 b.metric(
-    "Selected sensors",
-    sensor_count,
+    "Monitoring Sensors",
+    selected_data["sensor_id"].nunique(),
 )
 
 c.metric(
-    "Selected pollutant",
+    "Selected Pollutant",
     pollutant.upper(),
 )
 
-
 st.caption(
-    "Hourly means are used. Missing hours are not interpolated."
+    "Measurements are aggregated into hourly averages. "
+    "Missing hours are not interpolated."
 )
 
-
-# --------------------------------------------------
-# RUN FORECAST
-# --------------------------------------------------
-
 st.divider()
+
+
+# --------------------------------------------------
+# RUN EXPERIMENT
+# --------------------------------------------------
 
 st.subheader("2. Train and Evaluate Models")
 
@@ -397,7 +496,7 @@ if st.button(
     try:
 
         with st.spinner(
-            "Training models and evaluating performance..."
+            "Training and evaluating forecasting models..."
         ):
 
             result = run_experiment(
@@ -413,7 +512,9 @@ if st.button(
             unit,
         )
 
-        st.success("Model evaluation completed.")
+        st.success(
+            "Forecasting and model evaluation completed."
+        )
 
     except Exception as exc:
 
@@ -425,6 +526,10 @@ if st.button(
         st.error(str(exc))
 
 
+# --------------------------------------------------
+# DISPLAY RESULTS
+# --------------------------------------------------
+
 result = st.session_state.get(
     "phase4b_result"
 )
@@ -434,160 +539,123 @@ selection = st.session_state.get(
 )
 
 
-# --------------------------------------------------
-# RESULTS
-# --------------------------------------------------
-
-if result is not None and selection == (pollutant, unit):
+if (
+    result is not None
+    and selection == (pollutant, unit)
+):
 
     st.divider()
 
-    st.subheader("3. Model Evaluation — Phase 4E")
+    # Model statistics
+    st.subheader(
+        "3. Model Evaluation Summary"
+    )
 
     m1, m2, m3 = st.columns(3)
 
     m1.metric(
-        "Eligible sensors",
+        "Eligible Sensors",
         result["eligible_sensors"],
     )
 
     m2.metric(
-        "Training samples",
+        "Training Samples",
         f'{result["training_rows"]:,}',
     )
 
     m3.metric(
-        "Testing samples",
+        "Testing Samples",
         f'{result["testing_rows"]:,}',
     )
 
-    st.markdown("### Model Performance Comparison")
-
-    metrics = result["metrics"]
+    # Model comparison
+    st.subheader(
+        "4. Model Performance Comparison"
+    )
 
     st.dataframe(
-        metrics.round(4),
+        result["metrics"].round(4),
         use_container_width=True,
         hide_index=True,
     )
 
-    best_model = get_best_model(metrics)
-
-    if best_model:
+    if result["best_model"] is not None:
 
         st.success(
-            f"Best model by RMSE: {best_model}"
+            f"Lowest RMSE model: {result['best_model']}"
         )
 
     st.caption(
-        "Lower MAE and RMSE indicate smaller prediction errors. "
-        "Higher R² indicates better explanatory performance."
+        "MAE and RMSE are measured in the selected "
+        "pollutant unit. Lower values indicate smaller "
+        "prediction errors. R² can be negative."
     )
 
-    # ----------------------------------------------
-    # ACTUAL VS PREDICTED
-    # ----------------------------------------------
+    # Error visualization
+    fig_metrics = px.bar(
+        result["metrics"],
+        x="Model",
+        y="RMSE",
+        color="Model",
+        title="RMSE Model Comparison",
+    )
 
-    st.subheader("4. Actual vs Predicted Values")
+    st.plotly_chart(
+        fig_metrics,
+        use_container_width=True,
+    )
+
+    # Actual vs predicted
+    st.subheader(
+        "5. Actual vs Predicted Values"
+    )
 
     comparison = result["comparison"]
 
     chart_data = comparison.melt(
-        id_vars=["Timestamp", "Actual"],
-        var_name="Model",
-        value_name="Predicted",
-        value_vars=[
-            column for column in comparison.columns
-            if column not in ["Timestamp", "Actual"]
-        ],
+        id_vars="Test Sample",
+        var_name="Series",
+        value_name="Concentration",
     )
 
-    actual_data = comparison[
-        ["Timestamp", "Actual"]
-    ].copy()
-
-    actual_data["Model"] = "Actual"
-
-    actual_data = actual_data.rename(
-        columns={"Actual": "Predicted"}
-    )
-
-    chart_data = pd.concat(
-        [chart_data, actual_data],
-        ignore_index=True,
-    )
-
-    fig = px.line(
+    fig_comparison = px.line(
         chart_data,
-        x="Timestamp",
-        y="Predicted",
-        color="Model",
-        title=f"{pollutant.upper()} — Model Test Comparison",
+        x="Test Sample",
+        y="Concentration",
+        color="Series",
+        title=(
+            f"{pollutant.upper()} "
+            "Actual vs Predicted"
+        ),
     )
 
     st.plotly_chart(
-        fig,
+        fig_comparison,
         use_container_width=True,
     )
 
-    # ----------------------------------------------
-    # ERROR ANALYSIS
-    # ----------------------------------------------
-
-    st.subheader("5. Prediction Error Analysis")
-
-    model_options = [
-        name for name in comparison.columns
-        if name not in ["Timestamp", "Actual"]
-    ]
-
-    selected_model = st.selectbox(
-        "Select model for error analysis",
-        model_options,
+    # Download evaluation report
+    st.download_button(
+        "Download Model Evaluation CSV",
+        result["metrics"].to_csv(
+            index=False
+        ).encode("utf-8"),
+        file_name="aeropulse_model_evaluation.csv",
+        mime="text/csv",
     )
 
-    error_report = build_prediction_comparison(
-        comparison["Actual"],
-        comparison[selected_model],
-        comparison["Timestamp"],
+    # Forecasts
+    st.subheader(
+        "6. Next-Hour Experimental Predictions"
     )
-
-    e1, e2 = st.columns(2)
-
-    e1.metric(
-        "Mean Absolute Error",
-        f'{error_report["Absolute Error"].mean():.3f}',
-    )
-
-    e2.metric(
-        "Maximum Absolute Error",
-        f'{error_report["Absolute Error"].max():.3f}',
-    )
-
-    error_fig = px.line(
-        error_report,
-        x="Timestamp",
-        y="Error",
-        title=f"{selected_model} — Prediction Errors",
-    )
-
-    st.plotly_chart(
-        error_fig,
-        use_container_width=True,
-    )
-
-    # ----------------------------------------------
-    # FORECASTS
-    # ----------------------------------------------
-
-    st.subheader("6. Next-Hour Experimental Estimates")
 
     forecasts = result["forecasts"]
 
     if forecasts.empty:
 
         st.info(
-            "No sensor has enough recent consecutive hourly data."
+            "No sensor has enough recent consecutive "
+            "hourly data for forecasting."
         )
 
     else:
@@ -599,68 +667,23 @@ if result is not None and selection == (pollutant, unit):
         )
 
         st.download_button(
-            "Download Experimental Forecasts",
-
+            "Download Forecast CSV",
             forecasts.to_csv(
                 index=False
             ).encode("utf-8"),
-
             file_name="aeropulse_experimental_forecasts.csv",
-
             mime="text/csv",
         )
 
-    # ----------------------------------------------
-    # DOWNLOAD REPORTS
-    # ----------------------------------------------
-
-    st.subheader("7. Download Evaluation Reports")
-
-    st.download_button(
-        "Download Model Comparison CSV",
-
-        metrics.to_csv(
-            index=False
-        ).encode("utf-8"),
-
-        file_name="aeropulse_model_comparison.csv",
-
-        mime="text/csv",
-    )
-
-    st.download_button(
-        "Download Prediction Error Report",
-
-        error_report.to_csv(
-            index=False
-        ).encode("utf-8"),
-
-        file_name="aeropulse_prediction_errors.csv",
-
-        mime="text/csv",
-    )
-
-    st.download_button(
-        "Download Actual vs Predicted Report",
-
-        comparison.to_csv(
-            index=False
-        ).encode("utf-8"),
-
-        file_name="aeropulse_actual_vs_predicted.csv",
-
-        mime="text/csv",
-    )
-
     st.warning(
-        "All forecasts are experimental. Historical performance "
-        "does not guarantee future accuracy. These results are "
-        "not official air-quality forecasts."
+        "Predictions are experimental research estimates. "
+        "They should not be interpreted as official forecasts "
+        "or used independently for health decisions."
     )
 
 else:
 
     st.info(
-        "Select PM2.5 or PM10 and click Run Experimental "
-        "Forecasting to begin model evaluation."
+        "Select PM2.5 or PM10 and click "
+        "'Run Experimental Forecasting' to begin."
     )
