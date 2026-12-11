@@ -61,7 +61,8 @@ def connect():
         raise
     finally:
         connection.close()
-```
+
+
 def _ensure_column(connection, table, column, definition):
     """Add a column when an older database does not have it."""
     existing = {
