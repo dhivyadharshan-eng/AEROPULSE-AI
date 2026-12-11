@@ -38,15 +38,22 @@ def _value(value):
     return value
 
 
+```python
 @contextmanager
 def connect():
     """Open a database connection with safe commit/rollback handling."""
     path = Path(DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    connection = sqlite3.connect(str(path))
+    connection = sqlite3.connect(
+        str(path),
+        timeout=30
+    )
+
     connection.row_factory = sqlite3.Row
+
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA busy_timeout = 30000")
 
     try:
         yield connection
@@ -56,8 +63,7 @@ def connect():
         raise
     finally:
         connection.close()
-
-
+```
 def _ensure_column(connection, table, column, definition):
     """Add a column when an older database does not have it."""
     existing = {
