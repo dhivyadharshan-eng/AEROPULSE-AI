@@ -36,9 +36,7 @@ def _value(value):
     if isinstance(value, pd.Timestamp):
         return _timestamp(value)
     return value
-
-
-```python
+    
 @contextmanager
 def connect():
     """Open a database connection with safe commit/rollback handling."""
