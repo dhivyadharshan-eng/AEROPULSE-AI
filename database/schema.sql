@@ -128,3 +128,63 @@ ON openaq_readings(station, timestamp);
 
 CREATE INDEX IF NOT EXISTS idx_openaq_pollutant_time
 ON openaq_readings(pollutant, timestamp);
+
+-- ==========================================
+-- 8. OPENAQ COLLECTION LOGS
+-- ==========================================
+
+CREATE TABLE IF NOT EXISTS openaq_collection_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    status TEXT NOT NULL,
+    locations_found INTEGER DEFAULT 0,
+    sensors_processed INTEGER DEFAULT 0,
+    measurements_received INTEGER DEFAULT 0,
+    records_inserted INTEGER DEFAULT 0,
+    error_message TEXT
+);
+
+-- ==========================================
+-- 9. OPENAQ SENSOR CHECKPOINTS
+-- ==========================================
+
+CREATE TABLE IF NOT EXISTS openaq_checkpoints (
+    sensor_id INTEGER PRIMARY KEY,
+    last_successful_timestamp TEXT,
+    updated_at TEXT NOT NULL
+);
+
+-- ==========================================
+-- 10. OPENAQ ANOMALY ALERTS
+-- ==========================================
+
+CREATE TABLE IF NOT EXISTS openaq_anomaly_alerts (
+    alert_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fingerprint TEXT NOT NULL UNIQUE,
+    sensor_id INTEGER NOT NULL,
+    station TEXT,
+    pollutant TEXT NOT NULL,
+    measurement REAL NOT NULL,
+    unit TEXT,
+    severity TEXT NOT NULL,
+    anomaly_type TEXT,
+    robust_z_score REAL,
+    observation_timestamp TEXT NOT NULL,
+    detected_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'Open',
+    updated_at TEXT NOT NULL
+);
+
+-- ==========================================
+-- 11. ANOMALY ALERT INDEXES
+-- ==========================================
+
+CREATE INDEX IF NOT EXISTS idx_openaq_alert_status
+ON openaq_anomaly_alerts(status);
+
+CREATE INDEX IF NOT EXISTS idx_openaq_alert_timestamp
+ON openaq_anomaly_alerts(observation_timestamp);
+
+CREATE INDEX IF NOT EXISTS idx_openaq_alert_severity
+ON openaq_anomaly_alerts(severity);
