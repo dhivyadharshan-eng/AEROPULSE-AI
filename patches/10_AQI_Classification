@@ -1,0 +1,30 @@
+# Apply to `pages/10_AQI_Classification.py`
+
+1. Add these imports below the existing project imports:
+
+```python
+from modules.ui_theme import display_dataframe
+from modules.visualization import style_plotly_figure, render_plotly_chart
+```
+
+2. Replace all four `st.dataframe(...)` calls on this page with `display_dataframe(...)`. Keep their existing arguments unchanged.
+
+3. For the pollutant sub-index chart, immediately before its `st.plotly_chart(...)`, add:
+
+```python
+fig = style_plotly_figure(fig, title="CPCB Pollutant Sub-Indices", height=460)
+render_plotly_chart(fig)
+```
+
+Remove the old `st.plotly_chart(fig, use_container_width=True)` call.
+
+4. For the daily station AQI chart, immediately before its `st.plotly_chart(...)`, add:
+
+```python
+chart = style_plotly_figure(
+    chart, title="Daily CPCB AQI by Monitoring Station", height=460
+)
+render_plotly_chart(chart)
+```
+
+Remove the old `st.plotly_chart(chart, use_container_width=True)` call.
