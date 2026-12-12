@@ -1,0 +1,52 @@
+# Apply to `pages/05_AI_Prediction.py`
+
+1. Add this import:
+
+```python
+from modules.visualization import style_plotly_figure, render_plotly_chart
+```
+
+2. For the RMSE bar chart, replace its title with `Prediction Error by Model (RMSE)`, and add:
+
+```python
+fig_metrics = style_plotly_figure(
+    fig_metrics, title="Prediction Error by Model (RMSE)", height=430
+)
+render_plotly_chart(fig_metrics)
+```
+
+Remove the old `st.plotly_chart(fig_metrics, use_container_width=True)` call.
+
+3. For the actual-versus-predicted line chart, use these labels in `px.line`:
+
+```python
+labels={
+    "Test Sample": "Test sample index",
+    "Concentration": f"{pollutant.upper()} concentration ({unit})",
+    "Series": "Measurement / prediction",
+}
+```
+
+Set the title to:
+
+```python
+f"{pollutant.upper()} — Actual Measurements vs Model Predictions"
+```
+
+Then style and render it:
+
+```python
+fig_comparison = style_plotly_figure(
+    fig_comparison,
+    title=f"{pollutant.upper()} — Actual Measurements vs Model Predictions",
+    height=500,
+)
+st.caption(
+    "The Actual series shows measured test-set values. Other lines show "
+    "model predictions for the same samples. Predictions closer to the "
+    "Actual line generally indicate smaller errors."
+)
+render_plotly_chart(fig_comparison)
+```
+
+Remove the old `st.plotly_chart(fig_comparison, use_container_width=True)` call.
