@@ -1,4 +1,3 @@
-
 """AEROPULSE AI — Phase 5A
 Persistent anomaly alert management.
 """
@@ -7,7 +6,7 @@ import hashlib
 
 import pandas as pd
 
-from database.db import connect
+from database.db import connect, init_db
 
 
 ALERT_STATUSES = (
@@ -18,39 +17,8 @@ ALERT_STATUSES = (
 
 
 def initialize_alert_table():
-    """Create the alert table and indexes if required."""
-
-    with connect() as con:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS openaq_anomaly_alerts (
-                alert_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                fingerprint TEXT NOT NULL UNIQUE,
-                sensor_id INTEGER NOT NULL,
-                station TEXT,
-                pollutant TEXT NOT NULL,
-                measurement REAL NOT NULL,
-                unit TEXT,
-                severity TEXT NOT NULL,
-                anomaly_type TEXT,
-                robust_z_score REAL,
-                observation_timestamp TEXT NOT NULL,
-                detected_at TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'Open',
-                updated_at TEXT NOT NULL
-            )
-        """)
-
-        con.execute("""
-            CREATE INDEX IF NOT EXISTS
-            idx_openaq_alert_status
-            ON openaq_anomaly_alerts(status)
-        """)
-
-        con.execute("""
-            CREATE INDEX IF NOT EXISTS
-            idx_openaq_alert_timestamp
-            ON openaq_anomaly_alerts(observation_timestamp)
-        """)
+    """Ensure the central database schema is initialized."""
+    return init_db()
 
 
 def _fingerprint(row):
