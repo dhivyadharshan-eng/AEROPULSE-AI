@@ -85,31 +85,12 @@ analytics = [
 
 ai_intelligence = [
     st.Page(
-        "pages/05_AI_Prediction.py",
-        title="AI Predictions",
+        "pages/04_AI_Intelligence.py",
+        title="AI Intelligence",
         icon="🤖",
-    ),
-    st.Page(
-        "pages/10_AQI_Classification.py",
-        title="AQI Classification",
-        icon="🌡️",
-    ),
-    st.Page(
-        "pages/06_Anomaly_Detection.py",
-        title="Anomaly Detection",
-        icon="🚨",
-    ),
-    st.Page(
-        "pages/11_Anomaly_Alert_Center.py",
-        title="Alert Center",
-        icon="🔔",
-    ),
-    st.Page(
-        "pages/12_Temporal_Spike_Detection.py",
-        title="Temporal Spike Detection",
-        icon="📈",
-    ),
+    )
 ]
+
 
 # ==========================================================
 # 5. REPORTS
