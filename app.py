@@ -16,7 +16,7 @@ st.set_page_config(
 # ==========================================================
 
 with st.sidebar:
-    st.success("CUSTOM NAVIGATION ACTIVE")
+    
     st.markdown(
         """
         <div style="padding: 10px 0 18px 0;">
