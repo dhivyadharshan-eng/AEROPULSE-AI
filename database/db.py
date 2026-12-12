@@ -61,6 +61,21 @@ def connect():
     finally:
         connection.close()
 
+def _ensure_column(connection, table, column, definition):
+    """Add a column if it does not already exist."""
+
+    existing = {
+        row["name"]
+        for row in connection.execute(
+            f"PRAGMA table_info({table})"
+        ).fetchall()
+    }
+
+    if column not in existing:
+        connection.execute(
+            f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
+        )
+        
 def _execute_schema(connection, schema):
     """Execute schema statements without executescript's implicit commit."""
     statement = ""
