@@ -318,26 +318,51 @@ def apply_global_styles(theme="Dark", glass=True):
         color: var(--ap-text) !important;
     }}
 
-    /* ==========================================
-       ALERTS
-    ========================================== */
+/* ==========================================
+   ALERTS — GLOBAL THEME FIX
+========================================== */
 
-    [data-testid="stAlert"] {{
-        background: var(--ap-alert-bg) !important;
-        color: var(--ap-text) !important;
+[data-testid="stAlert"] {{
+    background-color: var(--ap-alert-bg) !important;
+    color: var(--ap-text) !important;
+    border: 1px solid var(--ap-border) !important;
+    border-radius: 14px !important;
+    box-shadow: var(--ap-shadow) !important;
+    backdrop-filter: var(--ap-blur);
+    -webkit-backdrop-filter: var(--ap-blur);
+}}
 
-        border: 1px solid var(--ap-border) !important;
-        border-radius: 12px;
+/* Remove conflicting native alert backgrounds */
 
-        box-shadow: var(--ap-shadow);
+[data-testid="stAlert"] > div,
+[data-testid="stAlert"] [data-testid="stMarkdownContainer"] {{
+    background: transparent !important;
+}}
 
-        backdrop-filter: var(--ap-blur);
-        -webkit-backdrop-filter: var(--ap-blur);
-    }}
+/* Force readable alert text */
 
-    [data-testid="stAlert"] * {{
-        color: var(--ap-text) !important;
-    }}
+[data-testid="stAlert"] p,
+[data-testid="stAlert"] span,
+[data-testid="stAlert"] div,
+[data-testid="stAlert"] strong,
+[data-testid="stAlert"] li {{
+    color: var(--ap-text) !important;
+    -webkit-text-fill-color: var(--ap-text) !important;
+}}
+
+/* Alert icons */
+
+[data-testid="stAlert"] svg {{
+    color: var(--ap-accent) !important;
+    fill: currentColor;
+}}
+
+/* Alert links */
+
+[data-testid="stAlert"] a {{
+    color: var(--ap-accent) !important;
+}}
+
 
     /* ==========================================
        BUTTONS
