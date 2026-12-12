@@ -1,11 +1,4 @@
-"""
-AEROPULSE AI
-Centralized navigation system.
-
-"""
-
 import streamlit as st
-
 
 # ==========================================================
 # APPLICATION CONFIGURATION
@@ -18,13 +11,11 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-
 # ==========================================================
 # SIDEBAR BRANDING
 # ==========================================================
 
 with st.sidebar:
-
     st.markdown(
         """
         <div style="padding: 10px 0 18px 0;">
@@ -48,12 +39,10 @@ with st.sidebar:
     )
 
     st.caption("Monitor. Understand. Predict.")
-
     st.divider()
 
-
 # ==========================================================
-# NAVIGATION GROUPS
+# 1. OVERVIEW
 # ==========================================================
 
 overview = [
@@ -65,30 +54,33 @@ overview = [
     )
 ]
 
+# ==========================================================
+# 2. LIVE AIR QUALITY
+# ==========================================================
 
 live_air_quality = [
     st.Page(
         "pages/02_Live_Air_Quality.py",
         title="Live Air Quality",
         icon="🌍",
-    ),
+    )
 ]
 
+# ==========================================================
+# 3. ANALYTICS
+# ==========================================================
 
 analytics = [
     st.Page(
         "pages/04_Exploratory_Analysis.py",
-        title="Exploratory Analysis",
+        title="Analytics",
         icon="📊",
-    ),
-
-    st.Page(
-        "pages/03_Data_Quality.py",
-        title="Data Quality",
-        icon="🔍",
-    ),
+    )
 ]
 
+# ==========================================================
+# 4. AI INTELLIGENCE
+# ==========================================================
 
 ai_intelligence = [
     st.Page(
@@ -96,25 +88,21 @@ ai_intelligence = [
         title="AI Predictions",
         icon="🤖",
     ),
-
     st.Page(
         "pages/10_AQI_Classification.py",
         title="AQI Classification",
         icon="🌡️",
     ),
-
     st.Page(
         "pages/06_Anomaly_Detection.py",
         title="Anomaly Detection",
         icon="🚨",
     ),
-
     st.Page(
         "pages/11_Anomaly_Alert_Center.py",
         title="Alert Center",
         icon="🔔",
     ),
-
     st.Page(
         "pages/12_Temporal_Spike_Detection.py",
         title="Temporal Spike Detection",
@@ -122,36 +110,17 @@ ai_intelligence = [
     ),
 ]
 
+# ==========================================================
+# 5. REPORTS
+# ==========================================================
 
 reports = [
     st.Page(
         "pages/13_Reports.py",
-        title="Reports & Downloads",
+        title="Reports",
         icon="📑",
-    ),
+    )
 ]
-
-
-advanced_tools = [
-    st.Page(
-        "pages/07_Database_Diagnostics.py",
-        title="Database Diagnostics",
-        icon="🛠️",
-    ),
-
-    st.Page(
-        "pages/09_AI_Data_Preparation.py",
-        title="AI Data Preparation",
-        icon="⚙️",
-    ),
-
-    st.Page(
-        "legacy_workspace.py",
-        title="Historical & IoT Workspace",
-        icon="🗄️",
-    ),
-]
-
 
 # ==========================================================
 # CENTRALIZED NAVIGATION
@@ -160,19 +129,13 @@ advanced_tools = [
 navigation = st.navigation(
     {
         "OVERVIEW": overview,
-        "MONITORING": live_air_quality,
+        "LIVE AIR QUALITY": live_air_quality,
         "ANALYTICS": analytics,
         "AI INTELLIGENCE": ai_intelligence,
         "REPORTS": reports,
-        "ADVANCED TOOLS": advanced_tools,
     },
     position="sidebar",
     expanded=True,
 )
-
-
-# ==========================================================
-# RUN SELECTED PAGE
-# ==========================================================
 
 navigation.run()
