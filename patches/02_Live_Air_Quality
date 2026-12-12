@@ -1,0 +1,32 @@
+# Apply to `pages/02_Live_Air_Quality.py`
+
+1. Add imports:
+
+```python
+from modules.ui_theme import display_dataframe
+from modules.visualization import style_plotly_figure, render_plotly_chart
+```
+
+2. Replace every `st.dataframe(...)` call on this page with `display_dataframe(...)`, keeping its current arguments.
+
+3. For the map chart, after its existing `map_figure.update_layout(...)`, add:
+
+```python
+map_figure = style_plotly_figure(
+    map_figure, title="OpenAQ Monitoring Stations", height=600
+)
+render_plotly_chart(map_figure)
+```
+
+Remove its old `st.plotly_chart(map_figure, use_container_width=True)` call.
+
+4. For the pollutant trend chart, before rendering add:
+
+```python
+fig = style_plotly_figure(
+    fig, title=f"{selected.upper()} — Actual Measurements", height=460
+)
+render_plotly_chart(fig)
+```
+
+Remove its old `st.plotly_chart(fig, use_container_width=True)` call.
