@@ -1,6 +1,11 @@
 """
 AEROPULSE AI
 Phase 6B — Global UI Theme System
+Fixed:
+- Light theme text visibility
+- Streamlit input visibility
+- Alert visibility
+- Independent Glassmorphism toggle
 """
 
 import streamlit as st
@@ -15,7 +20,6 @@ def render_theme_controls():
     with st.sidebar:
 
         st.divider()
-
         st.markdown("### 🎨 Appearance")
 
         theme = st.selectbox(
@@ -34,64 +38,88 @@ def render_theme_controls():
 
 
 # ==========================================================
-# GLOBAL CSS
+# GLOBAL STYLING
 # ==========================================================
 
 def apply_global_styles(theme="Dark", glass=True):
 
     is_dark = theme == "Dark"
 
+    # ------------------------------------------------------
+    # DARK THEME
+    # ------------------------------------------------------
+
     if is_dark:
-        
-        alert_background = "rgba(30, 58, 87, 0.75)"
+
         background = "#080D19"
         sidebar = "#0B1220"
         surface = "#111C30"
+
         text = "#F1F5F9"
         muted = "#94A3B8"
-        border = "rgba(148, 163, 184, 0.16)"
+
+        border = "rgba(148,163,184,0.20)"
+
         accent = "#38BDF8"
         secondary = "#818CF8"
+
+        input_background = "#17243A"
+
+        alert_background = "rgba(30,58,87,0.90)"
 
         gradient = """
             radial-gradient(
                 circle at 15% 10%,
-                rgba(14, 165, 233, 0.12),
+                rgba(14,165,233,0.12),
                 transparent 35%
             ),
             radial-gradient(
                 circle at 85% 25%,
-                rgba(99, 102, 241, 0.10),
+                rgba(99,102,241,0.10),
                 transparent 35%
             ),
             #080D19
         """
 
+    # ------------------------------------------------------
+    # LIGHT THEME
+    # ------------------------------------------------------
+
     else:
 
-        alert_background = "rgba(219, 234, 254, 0.90)"
         background = "#F1F5F9"
         sidebar = "#E8EEF7"
         surface = "#FFFFFF"
+
         text = "#172033"
-        muted = "#64748B"
-        border = "rgba(71, 85, 105, 0.16)"
+        muted = "#475569"
+
+        border = "rgba(71,85,105,0.20)"
+
         accent = "#0284C7"
         secondary = "#6366F1"
+
+        input_background = "#FFFFFF"
+
+        alert_background = "#E8F1FC"
 
         gradient = """
             radial-gradient(
                 circle at 15% 10%,
-                rgba(56, 189, 248, 0.12),
+                rgba(56,189,248,0.12),
                 transparent 35%
             ),
             radial-gradient(
                 circle at 85% 25%,
-                rgba(129, 140, 248, 0.10),
+                rgba(129,140,248,0.10),
                 transparent 35%
             ),
             #F1F5F9
         """
+
+    # ------------------------------------------------------
+    # GLASSMORPHISM
+    # ------------------------------------------------------
 
     if glass:
 
@@ -120,6 +148,10 @@ def apply_global_styles(theme="Dark", glass=True):
             else "0 3px 12px rgba(15,23,42,0.05)"
         )
 
+    # ======================================================
+    # CSS
+    # ======================================================
+
     css = f"""
 
     <style>
@@ -132,24 +164,33 @@ def apply_global_styles(theme="Dark", glass=True):
         --ap-background: {background};
         --ap-sidebar: {sidebar};
         --ap-surface: {surface};
+
         --ap-text: {text};
         --ap-muted: {muted};
+
         --ap-border: {border};
+
         --ap-accent: {accent};
         --ap-secondary: {secondary};
+
         --ap-card: {card_background};
-        --ap-shadow: {card_shadow};
+        --ap-input-bg: {input_background};
         --ap-alert-bg: {alert_background};
+
+        --ap-shadow: {card_shadow};
+        --ap-blur: {card_blur};
     }}
 
     /* ==========================================
        APPLICATION BACKGROUND
     ========================================== */
 
+    html,
+    body,
     .stApp,
     [data-testid="stAppViewContainer"] {{
         background: {gradient};
-        color: var(--ap-text);
+        color: var(--ap-text) !important;
     }}
 
     [data-testid="stHeader"] {{
@@ -160,6 +201,26 @@ def apply_global_styles(theme="Dark", glass=True):
         max-width: 1500px;
         padding-top: 2rem;
         padding-bottom: 3rem;
+    }}
+
+    /* ==========================================
+       GLOBAL TEXT VISIBILITY
+    ========================================== */
+
+    .stApp p,
+    .stApp label,
+    .stApp li,
+    .stApp h1,
+    .stApp h2,
+    .stApp h3,
+    .stApp h4,
+    .stApp [data-testid="stMarkdownContainer"] {{
+        color: var(--ap-text);
+    }}
+
+    .stApp [data-testid="stCaptionContainer"],
+    .stApp small {{
+        color: var(--ap-muted) !important;
     }}
 
     /* ==========================================
@@ -175,26 +236,63 @@ def apply_global_styles(theme="Dark", glass=True):
         background: transparent;
     }}
 
-    [data-testid="stSidebar"] * {{
-        color: var(--ap-text);
+    [data-testid="stSidebar"] p,
+    [data-testid="stSidebar"] label,
+    [data-testid="stSidebar"] h1,
+    [data-testid="stSidebar"] h2,
+    [data-testid="stSidebar"] h3 {{
+        color: var(--ap-text) !important;
     }}
 
     /* ==========================================
-       TYPOGRAPHY
+       INPUTS — NUMBER, TEXT AND TEXTAREA
     ========================================== */
 
-    h1, h2, h3, h4 {{
+    [data-baseweb="input"] > div,
+    [data-baseweb="textarea"],
+    .stNumberInput input,
+    .stTextInput input,
+    .stTextArea textarea {{
+        background: var(--ap-input-bg) !important;
         color: var(--ap-text) !important;
-        font-weight: 750 !important;
-        letter-spacing: -0.4px;
+        border-color: var(--ap-border) !important;
+        border-radius: 10px;
+        -webkit-text-fill-color: var(--ap-text) !important;
     }}
 
-    p, label, li {{
-        color: var(--ap-text);
+    [data-baseweb="input"] input,
+    [data-baseweb="textarea"] textarea {{
+        color: var(--ap-text) !important;
+        -webkit-text-fill-color: var(--ap-text) !important;
+        caret-color: var(--ap-accent);
     }}
 
-    [data-testid="stCaptionContainer"] {{
-        color: var(--ap-muted);
+    /* ==========================================
+       SELECTBOX AND DROPDOWN
+    ========================================== */
+
+    [data-baseweb="select"] > div {{
+        background: var(--ap-input-bg) !important;
+        border-color: var(--ap-border) !important;
+        color: var(--ap-text) !important;
+    }}
+
+    [data-baseweb="select"] * {{
+        color: var(--ap-text) !important;
+    }}
+
+    [role="listbox"],
+    [role="option"] {{
+        background: var(--ap-surface) !important;
+        color: var(--ap-text) !important;
+    }}
+
+    /* ==========================================
+       SLIDERS
+    ========================================== */
+
+    [data-testid="stSlider"] {{
+        color: var(--ap-accent);
     }}
 
     /* ==========================================
@@ -202,20 +300,14 @@ def apply_global_styles(theme="Dark", glass=True):
     ========================================== */
 
     [data-testid="stMetric"] {{
-        background: var(--ap-card);
+        background: var(--ap-card) !important;
         border: 1px solid var(--ap-border);
         border-radius: 16px;
         padding: 18px;
         box-shadow: var(--ap-shadow);
-        backdrop-filter: {card_blur};
-        -webkit-backdrop-filter: {card_blur};
-        transition: transform 0.2s ease,
-                    border-color 0.2s ease;
-    }}
 
-    [data-testid="stMetric"]:hover {{
-        transform: translateY(-3px);
-        border-color: var(--ap-accent);
+        backdrop-filter: var(--ap-blur);
+        -webkit-backdrop-filter: var(--ap-blur);
     }}
 
     [data-testid="stMetricLabel"] {{
@@ -224,7 +316,27 @@ def apply_global_styles(theme="Dark", glass=True):
 
     [data-testid="stMetricValue"] {{
         color: var(--ap-text) !important;
-        font-weight: 750;
+    }}
+
+    /* ==========================================
+       ALERTS
+    ========================================== */
+
+    [data-testid="stAlert"] {{
+        background: var(--ap-alert-bg) !important;
+        color: var(--ap-text) !important;
+
+        border: 1px solid var(--ap-border) !important;
+        border-radius: 12px;
+
+        box-shadow: var(--ap-shadow);
+
+        backdrop-filter: var(--ap-blur);
+        -webkit-backdrop-filter: var(--ap-blur);
+    }}
+
+    [data-testid="stAlert"] * {{
+        color: var(--ap-text) !important;
     }}
 
     /* ==========================================
@@ -235,6 +347,7 @@ def apply_global_styles(theme="Dark", glass=True):
     .stDownloadButton > button {{
         border-radius: 10px;
         border: 1px solid var(--ap-border);
+        color: var(--ap-text);
         transition: all 0.2s ease;
     }}
 
@@ -243,8 +356,9 @@ def apply_global_styles(theme="Dark", glass=True):
             120deg,
             var(--ap-accent),
             var(--ap-secondary)
-        );
-        color: white;
+        ) !important;
+
+        color: #FFFFFF !important;
         border: none;
         font-weight: 700;
     }}
@@ -253,18 +367,6 @@ def apply_global_styles(theme="Dark", glass=True):
     .stDownloadButton > button:hover {{
         border-color: var(--ap-accent);
         transform: translateY(-2px);
-    }}
-
-    /* ==========================================
-       INPUTS
-    ========================================== */
-
-    [data-baseweb="select"] > div,
-    [data-baseweb="input"] > div,
-    [data-baseweb="textarea"] {{
-        background: var(--ap-card);
-        border-color: var(--ap-border);
-        border-radius: 10px;
     }}
 
     /* ==========================================
@@ -277,6 +379,7 @@ def apply_global_styles(theme="Dark", glass=True):
     }}
 
     .stTabs [data-baseweb="tab"] {{
+        color: var(--ap-text) !important;
         border-radius: 9px 9px 0 0;
         padding: 10px 16px;
     }}
@@ -291,11 +394,13 @@ def apply_global_styles(theme="Dark", glass=True):
     ========================================== */
 
     [data-testid="stExpander"] {{
-        background: var(--ap-card);
+        background: var(--ap-card) !important;
         border: 1px solid var(--ap-border);
         border-radius: 14px;
         box-shadow: var(--ap-shadow);
-        backdrop-filter: {card_blur};
+
+        backdrop-filter: var(--ap-blur);
+        -webkit-backdrop-filter: var(--ap-blur);
     }}
 
     /* ==========================================
@@ -307,37 +412,6 @@ def apply_global_styles(theme="Dark", glass=True):
         border-radius: 12px;
         overflow: hidden;
     }}
-    /* ==========================================
-       ALERTS - LIGHT AND DARK THEME FIX
-    ========================================== */
-
-    [data-testid="stAlert"] {{
-        background: var(--ap-alert-bg) !important;
-        color: var(--ap-text) !important;
-
-        border: 1px solid var(--ap-border) !important;
-        border-radius: 12px;
-
-        backdrop-filter: blur(18px);
-        -webkit-backdrop-filter: blur(18px);
-
-        box-shadow: var(--ap-shadow);
-    }}
-
-    /* Alert message text */
-
-    [data-testid="stAlert"] p,
-    [data-testid="stAlert"] span,
-    [data-testid="stAlert"] div,
-    [data-testid="stAlert"] [data-testid="stMarkdownContainer"] {{
-        color: var(--ap-text) !important;
-    }}
-
-    /* Alert links */
-
-    [data-testid="stAlert"] a {{
-        color: var(--ap-accent) !important;
-    }}
 
     /* ==========================================
        DIVIDERS
@@ -348,7 +422,7 @@ def apply_global_styles(theme="Dark", glass=True):
     }}
 
     /* ==========================================
-       RESPONSIVE DESIGN
+       RESPONSIVE
     ========================================== */
 
     @media (max-width: 768px) {{
