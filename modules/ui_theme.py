@@ -307,37 +307,37 @@ def apply_global_styles(theme="Dark", glass=True):
         border-radius: 12px;
         overflow: hidden;
     }}
-/* ==========================================
-   ALERTS - LIGHT AND DARK THEME FIX
-========================================== */
+    /* ==========================================
+       ALERTS - LIGHT AND DARK THEME FIX
+    ========================================== */
 
-[data-testid="stAlert"] {
-    background: var(--ap-alert-bg) !important;
-    color: var(--ap-text) !important;
+    [data-testid="stAlert"] {{
+        background: var(--ap-alert-bg) !important;
+        color: var(--ap-text) !important;
 
-    border: 1px solid var(--ap-border) !important;
-    border-radius: 12px;
+        border: 1px solid var(--ap-border) !important;
+        border-radius: 12px;
 
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
 
-    box-shadow: var(--ap-shadow);
-}
+        box-shadow: var(--ap-shadow);
+    }}
 
-/* Alert message text */
+    /* Alert message text */
 
-[data-testid="stAlert"] p,
-[data-testid="stAlert"] span,
-[data-testid="stAlert"] div,
-[data-testid="stAlert"] [data-testid="stMarkdownContainer"] {
-    color: var(--ap-text) !important;
-}
+    [data-testid="stAlert"] p,
+    [data-testid="stAlert"] span,
+    [data-testid="stAlert"] div,
+    [data-testid="stAlert"] [data-testid="stMarkdownContainer"] {{
+        color: var(--ap-text) !important;
+    }}
 
-/* Alert links */
+    /* Alert links */
 
-[data-testid="stAlert"] a {
-    color: var(--ap-accent) !important;
-}
+    [data-testid="stAlert"] a {{
+        color: var(--ap-accent) !important;
+    }}
 
     /* ==========================================
        DIVIDERS
