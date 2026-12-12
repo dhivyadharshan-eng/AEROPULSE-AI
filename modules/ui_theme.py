@@ -42,7 +42,8 @@ def apply_global_styles(theme="Dark", glass=True):
     is_dark = theme == "Dark"
 
     if is_dark:
-
+        
+        alert_background = "rgba(30, 58, 87, 0.75)"
         background = "#080D19"
         sidebar = "#0B1220"
         surface = "#111C30"
@@ -68,6 +69,7 @@ def apply_global_styles(theme="Dark", glass=True):
 
     else:
 
+        alert_background = "rgba(219, 234, 254, 0.90)"
         background = "#F1F5F9"
         sidebar = "#E8EEF7"
         surface = "#FFFFFF"
@@ -137,6 +139,7 @@ def apply_global_styles(theme="Dark", glass=True):
         --ap-secondary: {secondary};
         --ap-card: {card_background};
         --ap-shadow: {card_shadow};
+        --ap-alert-bg: {alert_background};
     }}
 
     /* ==========================================
@@ -304,16 +307,37 @@ def apply_global_styles(theme="Dark", glass=True):
         border-radius: 12px;
         overflow: hidden;
     }}
+/* ==========================================
+   ALERTS - LIGHT AND DARK THEME FIX
+========================================== */
 
-    /* ==========================================
-       ALERTS
-    ========================================== */
+[data-testid="stAlert"] {
+    background: var(--ap-alert-bg) !important;
+    color: var(--ap-text) !important;
 
-    [data-testid="stAlert"] {{
-        border-radius: 12px;
-        border: 1px solid var(--ap-border);
-        backdrop-filter: {card_blur};
-    }}
+    border: 1px solid var(--ap-border) !important;
+    border-radius: 12px;
+
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+
+    box-shadow: var(--ap-shadow);
+}
+
+/* Alert message text */
+
+[data-testid="stAlert"] p,
+[data-testid="stAlert"] span,
+[data-testid="stAlert"] div,
+[data-testid="stAlert"] [data-testid="stMarkdownContainer"] {
+    color: var(--ap-text) !important;
+}
+
+/* Alert links */
+
+[data-testid="stAlert"] a {
+    color: var(--ap-accent) !important;
+}
 
     /* ==========================================
        DIVIDERS
