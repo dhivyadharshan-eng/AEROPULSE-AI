@@ -1,5 +1,11 @@
 import streamlit as st
 
+from modules.ui_theme import (
+    render_theme_controls,
+    apply_global_styles,
+)
+
+
 # ==========================================================
 # APPLICATION CONFIGURATION
 # ==========================================================
@@ -11,15 +17,29 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+
+# ==========================================================
+# GLOBAL THEME SETTINGS
+# ==========================================================
+
+theme, glass = render_theme_controls()
+
+apply_global_styles(
+    theme=theme,
+    glass=glass,
+)
+
+
 # ==========================================================
 # SIDEBAR BRANDING
 # ==========================================================
 
 with st.sidebar:
-    
+
     st.markdown(
         """
         <div style="padding: 10px 0 18px 0;">
+
             <div style="
                 font-size: 27px;
                 font-weight: 800;
@@ -27,6 +47,7 @@ with st.sidebar:
             ">
                 🌿 AEROPULSE
             </div>
+
             <div style="
                 font-size: 12px;
                 opacity: 0.7;
@@ -34,13 +55,16 @@ with st.sidebar:
             ">
                 ENVIRONMENTAL INTELLIGENCE
             </div>
+
         </div>
         """,
         unsafe_allow_html=True,
     )
 
     st.caption("Monitor. Understand. Predict.")
+
     st.divider()
+
 
 # ==========================================================
 # 1. OVERVIEW
@@ -55,6 +79,7 @@ overview = [
     )
 ]
 
+
 # ==========================================================
 # 2. LIVE AIR QUALITY
 # ==========================================================
@@ -67,6 +92,7 @@ live_air_quality = [
     )
 ]
 
+
 # ==========================================================
 # 3. ANALYTICS
 # ==========================================================
@@ -78,6 +104,7 @@ analytics = [
         icon="📊",
     )
 ]
+
 
 # ==========================================================
 # 4. AI INTELLIGENCE
@@ -103,6 +130,7 @@ reports = [
         icon="📑",
     )
 ]
+
 
 # ==========================================================
 # CENTRALIZED NAVIGATION
