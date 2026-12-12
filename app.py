@@ -68,15 +68,9 @@ overview = [
 
 live_air_quality = [
     st.Page(
-        "pages/02_Real_Air_Quality.py",
+        "pages/02_Live_Air_Quality.py",
         title="Live Air Quality",
         icon="🌍",
-    ),
-
-    st.Page(
-        "pages/08_Geographic_Analysis.py",
-        title="Geographic Analysis",
-        icon="🗺️",
     ),
 ]
 
