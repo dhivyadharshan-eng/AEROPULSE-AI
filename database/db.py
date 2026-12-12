@@ -45,13 +45,12 @@ def connect():
 
     connection = sqlite3.connect(
         str(path),
-        timeout=30
+        timeout=60,
     )
 
     connection.row_factory = sqlite3.Row
-
     connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 30000")
+    connection.execute("PRAGMA busy_timeout = 60000")
 
     try:
         yield connection
@@ -62,31 +61,61 @@ def connect():
     finally:
         connection.close()
 
+def _execute_schema(connection, schema):
+    """Execute schema statements without executescript's implicit commit."""
+    statement = ""
 
-def _ensure_column(connection, table, column, definition):
-    """Add a column when an older database does not have it."""
-    existing = {
-        row["name"]
-        for row in connection.execute(
-            f"PRAGMA table_info({table})"
-        ).fetchall()
-    }
+    for line in schema.splitlines():
+        statement += line + "\n"
 
-    if column not in existing:
-        connection.execute(
-            f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
+        if sqlite3.complete_statement(statement):
+            sql = statement.strip()
+            statement = ""
+
+            if sql:
+                connection.execute(sql)
+
+    # Ignore a trailing comment or whitespace, but reject incomplete SQL.
+    remaining = [
+        line.strip()
+        for line in statement.splitlines()
+        if line.strip() and not line.strip().startswith("--")
+    ]
+
+    if remaining:
+        raise ValueError(
+            "Incomplete SQL statement found in database/schema.sql"
         )
 
-
 def init_db():
-    """Create the schema and perform small compatibility migrations."""
+    """Initialize the database schema once using a versioned migration."""
     schema_path = Path(ROOT) / "database" / "schema.sql"
 
     with connect() as connection:
-        schema = schema_path.read_text(encoding="utf-8")
-        connection.executescript(schema)
 
-        # Older installations may not have this column yet.
+        # Avoid repeatedly executing schema creation statements.
+        current_version = connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0]
+
+        if current_version >= 1:
+            return True
+
+        # Serialize first-time initialization across connections.
+        connection.execute("BEGIN IMMEDIATE")
+
+        # Another connection may have initialized the database first.
+        current_version = connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0]
+
+        if current_version >= 1:
+            return True
+
+        schema = schema_path.read_text(encoding="utf-8")
+        _execute_schema(connection, schema)
+
+        # Support older database versions.
         _ensure_column(
             connection,
             "historical_readings",
@@ -94,8 +123,7 @@ def init_db():
             "TEXT",
         )
 
-        # Track uploaded historical records that existed before
-        # upload-batch management was introduced.
+        # Recover previously uploaded historical records.
         legacy = connection.execute(
             """
             SELECT COUNT(*)
@@ -135,6 +163,9 @@ def init_db():
                 """,
                 (upload_id,),
             )
+
+        # Mark the database schema as initialized.
+        connection.execute("PRAGMA user_version = 1")
 
     return True
 
