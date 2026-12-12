@@ -1,0 +1,18 @@
+# Apply to `pages/01_Overview.py`
+
+1. Add imports:
+
+```python
+from modules.ui_theme import display_dataframe
+from modules.visualization import style_plotly_figure, render_plotly_chart
+```
+
+2. Replace the three existing `figure.update_layout(template="plotly_white", ...)` blocks with theme-aware styling:
+
+- Pollutant bar chart: `figure = style_plotly_figure(figure, title="Observations by Pollutant")`
+- Pollutant pie chart: `figure = style_plotly_figure(figure, title="Pollutant Distribution")`
+- Daily area chart: `figure = style_plotly_figure(figure, title="Daily Observation Collection")`
+
+3. Replace each matching `st.plotly_chart(figure, use_container_width=True)` with `render_plotly_chart(figure)`.
+
+4. Replace the recent-records `st.dataframe(...)` call with `display_dataframe(...)`.
