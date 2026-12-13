@@ -4,6 +4,8 @@ Temporal Pollution Spike Detection Dashboard.
 """
 
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import pandas as pd
 import plotly.express as px
 
@@ -324,7 +326,7 @@ else:
         template="plotly_white",
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig,
         use_container_width=True,
     )
@@ -438,7 +440,7 @@ else:
         if column in filtered_spikes.columns
     ]
 
-    st.dataframe(
+    display_dataframe(
         filtered_spikes[
             display_columns
         ].sort_values(
@@ -566,7 +568,7 @@ else:
         )
 
 
-        st.plotly_chart(
+        render_plotly_chart(
             fig,
             use_container_width=True,
         )

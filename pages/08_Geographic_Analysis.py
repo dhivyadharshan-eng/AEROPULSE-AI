@@ -5,6 +5,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 from modules.openaq_storage import load_observations
 
 st.set_page_config(
@@ -233,7 +235,7 @@ map_figure.update_layout(
     margin={"r": 0, "t": 15, "l": 0, "b": 0},
 )
 
-st.plotly_chart(
+render_plotly_chart(
     map_figure,
     use_container_width=True,
 )
@@ -264,7 +266,7 @@ hotspots = station_summary[
     station_summary["relative_hotspot"]
 ].sort_values("average_value", ascending=False)
 
-st.dataframe(
+display_dataframe(
     hotspots,
     use_container_width=True,
     hide_index=True,
@@ -310,7 +312,7 @@ comparison_figure.update_layout(
     xaxis_tickangle=-35,
 )
 
-st.plotly_chart(comparison_figure, use_container_width=True)
+render_plotly_chart(comparison_figure, use_container_width=True)
 
 
 # CSV downloads

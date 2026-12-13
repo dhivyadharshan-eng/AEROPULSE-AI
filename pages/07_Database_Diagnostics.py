@@ -10,6 +10,7 @@ from urllib.parse import quote
 import pandas as pd
 import streamlit as st
 
+from modules.table_style import display_dataframe
 from config import DB_PATH
 
 st.set_page_config(
@@ -118,7 +119,7 @@ try:
 
     if tables:
         st.write("Tables found:", len(tables))
-        st.dataframe(
+        display_dataframe(
             pd.DataFrame({"Table name": tables}),
             use_container_width=True,
             hide_index=True
@@ -163,7 +164,7 @@ try:
             value = counts[table]
             st.metric(label, f"{value:,}" if isinstance(value, int) else value)
 
-    st.dataframe(
+    display_dataframe(
         pd.DataFrame(
             [
                 {"Table": table, "Records": count}
@@ -222,7 +223,7 @@ try:
 
         st.markdown("**Latest 10 stored observations**")
 
-        st.dataframe(
+        display_dataframe(
             pd.DataFrame(
                 sample,
                 columns=[
@@ -266,7 +267,7 @@ try:
 
         logs = cursor.fetchall()
 
-        st.dataframe(
+        display_dataframe(
             pd.DataFrame(
                 logs,
                 columns=[

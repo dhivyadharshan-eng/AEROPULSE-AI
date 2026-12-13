@@ -12,6 +12,8 @@ Combines:
 
 import os
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import pandas as pd
 import plotly.express as px
 
@@ -307,7 +309,7 @@ with tab1:
         ascending=False,
     )
 
-    st.dataframe(
+    display_dataframe(
         latest_data.head(100),
         use_container_width=True,
         hide_index=True,
@@ -512,7 +514,7 @@ with tab2:
                         }
                     )
 
-                    st.plotly_chart(
+                    render_plotly_chart(
                         map_figure,
                         use_container_width=True,
                     )
@@ -584,7 +586,7 @@ with tab3:
             hovermode="x unified",
         )
 
-        st.plotly_chart(
+        render_plotly_chart(
             fig,
             use_container_width=True,
         )
@@ -614,7 +616,7 @@ with tab4:
         .reset_index()
     )
 
-    st.dataframe(
+    display_dataframe(
         stations,
         use_container_width=True,
         hide_index=True,
@@ -628,7 +630,7 @@ with tab4:
 
     if logs is not None and not logs.empty:
 
-        st.dataframe(
+        display_dataframe(
             logs,
             use_container_width=True,
             hide_index=True,

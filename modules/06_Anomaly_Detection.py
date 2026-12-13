@@ -1,5 +1,7 @@
 
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import plotly.express as px
 
 from modules.data_cleaning import clean_openaq_data
@@ -64,14 +66,14 @@ if anomalies is not None and not anomalies.empty:
         hover_data=["station", "sensor_id"]
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig,
         use_container_width=True
     )
 
     st.subheader("Detected Anomalies")
 
-    st.dataframe(
+    display_dataframe(
         abnormal,
         use_container_width=True,
         hide_index=True

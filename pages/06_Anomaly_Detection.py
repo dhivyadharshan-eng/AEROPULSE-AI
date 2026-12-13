@@ -2,6 +2,8 @@
 """AEROPULSE AI — Phase 4D Anomaly Detection Dashboard."""
 
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import plotly.express as px
 import pandas as pd
 
@@ -245,7 +247,7 @@ if abnormal_count > 0:
         title="Anomaly Severity Distribution",
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig,
         use_container_width=True,
     )
@@ -345,7 +347,7 @@ if filtered.empty:
 
 else:
 
-    st.dataframe(
+    display_dataframe(
         filtered,
         use_container_width=True,
         hide_index=True,
@@ -390,7 +392,7 @@ fig = px.scatter(
     title=f"{selected_pollutant.upper()} — Anomaly Timeline",
 )
 
-st.plotly_chart(
+render_plotly_chart(
     fig,
     use_container_width=True,
 )
@@ -408,7 +410,7 @@ summary = get_anomaly_summary(anomalies)
 
 if not summary.empty:
 
-    st.dataframe(
+    display_dataframe(
         summary,
         use_container_width=True,
         hide_index=True,
@@ -425,7 +427,7 @@ if not summary.empty:
         },
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig,
         use_container_width=True,
     )

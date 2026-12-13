@@ -7,6 +7,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error
@@ -573,7 +575,7 @@ if (
         "4. Model Performance Comparison"
     )
 
-    st.dataframe(
+    display_dataframe(
         result["metrics"].round(4),
         use_container_width=True,
         hide_index=True,
@@ -600,7 +602,7 @@ if (
         title="RMSE Model Comparison",
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig_metrics,
         use_container_width=True,
     )
@@ -629,7 +631,7 @@ if (
         ),
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig_comparison,
         use_container_width=True,
     )
@@ -660,7 +662,7 @@ if (
 
     else:
 
-        st.dataframe(
+        display_dataframe(
             forecasts,
             use_container_width=True,
             hide_index=True,

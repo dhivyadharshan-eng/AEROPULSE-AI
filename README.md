@@ -117,3 +117,19 @@ Limitations: simulation is generated on demand rather than running as a backgrou
 
 Tests cover normalization and duplicate removal, simulator reproducibility and labelling, hotspot/trend calculations, leakage-safe target construction and model metrics, and SQLite round-trip persistence.
 "# AEROPULSE-AI" 
+
+
+## Theme-aware charts and tables
+
+All page-level Plotly charts and Streamlit data tables use the shared rendering helpers:
+
+- `modules/visualization.py` — `render_plotly_chart()`
+- `modules/table_style.py` — `display_dataframe()`
+
+Both helpers read the `aeropulse_theme` session-state value set by `modules/ui_theme.py`. When adding a new page, import the relevant helper and use it instead of calling `st.plotly_chart()` or `st.dataframe()` directly. The Glassmorphism setting remains a separate global UI option.
+
+## Navigation and maintenance
+
+The main navigation is configured in `app.py`. The AI Intelligence page embeds the existing AI feature pages; keep their filenames stable unless you also update the mapping in `pages/04_AI_Intelligence.py`.
+
+The theme update does not change OpenAQ collection, SQLite schema/storage, data preparation, prediction, or anomaly-detection algorithms.

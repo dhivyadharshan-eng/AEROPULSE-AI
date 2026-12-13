@@ -4,6 +4,8 @@ Phase 6A - Overview Dashboard
 """
 
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import pandas as pd
 import plotly.express as px
 
@@ -167,7 +169,7 @@ with col1:
         showlegend=False,
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         figure,
         use_container_width=True,
     )
@@ -187,7 +189,7 @@ with col2:
         template="plotly_white",
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         figure,
         use_container_width=True,
     )
@@ -225,7 +227,7 @@ figure.update_layout(
     template="plotly_white",
 )
 
-st.plotly_chart(
+render_plotly_chart(
     figure,
     use_container_width=True,
 )
@@ -245,7 +247,7 @@ with st.expander("View Recent Monitoring Records"):
         ascending=False,
     ).head(20)
 
-    st.dataframe(
+    display_dataframe(
         recent,
         use_container_width=True,
         hide_index=True,

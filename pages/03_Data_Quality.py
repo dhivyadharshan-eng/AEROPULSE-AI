@@ -1,5 +1,6 @@
 
 import streamlit as st
+from modules.table_style import display_dataframe
 import pandas as pd
 
 from modules.data_cleaning import clean_openaq_data
@@ -91,7 +92,7 @@ else:
             ascending=False,
         )
 
-        st.dataframe(
+        display_dataframe(
             issue_df,
             use_container_width=True,
             hide_index=True,
@@ -145,7 +146,7 @@ else:
             st.success("No potential outliers detected.")
 
         else:
-            st.dataframe(
+            display_dataframe(
                 outliers,
                 use_container_width=True,
                 hide_index=True,
@@ -159,7 +160,7 @@ else:
             f"Showing {len(cleaned):,} processed observations."
         )
 
-        st.dataframe(
+        display_dataframe(
             cleaned,
             use_container_width=True,
             hide_index=True,

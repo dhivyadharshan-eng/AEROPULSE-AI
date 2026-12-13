@@ -1,6 +1,8 @@
 
 import os
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import pandas as pd
 import plotly.express as px
 
@@ -307,7 +309,7 @@ fig.update_layout(
     hovermode="x unified"
 )
 
-st.plotly_chart(
+render_plotly_chart(
     fig,
     use_container_width=True
 )
@@ -336,7 +338,7 @@ stations = (
     .reset_index()
 )
 
-st.dataframe(
+display_dataframe(
     stations,
     use_container_width=True,
     hide_index=True
@@ -352,7 +354,7 @@ logs = get_collection_logs()
 
 if not logs.empty:
 
-    st.dataframe(
+    display_dataframe(
         logs,
         use_container_width=True,
         hide_index=True
@@ -375,7 +377,7 @@ st.caption(
     "including records from previous collection sessions."
 )
 
-st.dataframe(
+display_dataframe(
     df.sort_values(
         "timestamp",
         ascending=False

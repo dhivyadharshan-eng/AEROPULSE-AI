@@ -4,6 +4,7 @@ Phase 6A - Reports and Downloads
 """
 
 import streamlit as st
+from modules.table_style import display_dataframe
 import pandas as pd
 
 from modules.openaq_storage import load_observations
@@ -199,7 +200,7 @@ if filtered.empty:
 
 else:
 
-    st.dataframe(
+    display_dataframe(
         filtered.head(100),
         use_container_width=True,
         hide_index=True,

@@ -4,6 +4,8 @@ Persistent Intelligent Anomaly Alert Center.
 """
 
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import pandas as pd
 import plotly.express as px
 
@@ -179,7 +181,7 @@ else:
         title="Alert Distribution by Severity",
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig,
         use_container_width=True,
     )
@@ -198,7 +200,7 @@ else:
         title="Alert Lifecycle Distribution",
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig,
         use_container_width=True,
     )
@@ -239,7 +241,7 @@ if not alerts.empty:
         len(alerts),
     )
 
-    st.dataframe(
+    display_dataframe(
         alerts,
         use_container_width=True,
         hide_index=True,

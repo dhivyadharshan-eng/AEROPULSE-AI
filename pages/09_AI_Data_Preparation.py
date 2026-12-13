@@ -5,6 +5,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 from modules.openaq_preparation import prepare_phase4a
 
 
@@ -82,7 +84,7 @@ st.caption(
 
 st.markdown("**Missing values by column**")
 if not report["missing"].empty:
-    st.dataframe(
+    display_dataframe(
         report["missing"],
         use_container_width=True,
         hide_index=True,
@@ -94,7 +96,7 @@ st.subheader("3. Pollutant Coverage")
 pollutant_summary = report["pollutant_summary"].copy()
 
 if not pollutant_summary.empty:
-    st.dataframe(
+    display_dataframe(
         pollutant_summary,
         use_container_width=True,
         hide_index=True,
@@ -117,7 +119,7 @@ if not pollutant_summary.empty:
         yaxis_title="Observation count",
         showlegend=False,
     )
-    st.plotly_chart(chart, use_container_width=True)
+    render_plotly_chart(chart, use_container_width=True)
 
 st.divider()
 st.subheader("4. Prepared Dataset")
@@ -148,7 +150,7 @@ if prepared.empty:
     st.warning("No usable OpenAQ rows remain after preparation.")
 else:
     st.markdown("**Prepared observation sample**")
-    st.dataframe(
+    display_dataframe(
         prepared.head(100),
         use_container_width=True,
         hide_index=True,
@@ -191,7 +193,7 @@ else:
     )
 
     st.markdown("**Sensor and pollutant series summary**")
-    st.dataframe(
+    display_dataframe(
         series_summary,
         use_container_width=True,
         hide_index=True,
@@ -250,7 +252,7 @@ else:
             xaxis_title="Date (UTC)",
             yaxis_title=f"Daily mean concentration ({unit})",
         )
-        st.plotly_chart(figure, use_container_width=True)
+        render_plotly_chart(figure, use_container_width=True)
 
 st.divider()
 st.subheader("6. Phase 4A Interpretation")

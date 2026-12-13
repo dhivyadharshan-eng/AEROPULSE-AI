@@ -1,5 +1,7 @@
 
 import streamlit as st
+from modules.visualization import render_plotly_chart
+from modules.table_style import display_dataframe
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -147,7 +149,7 @@ st.write(
 
 summary = pollutant_summary(filtered)
 
-st.dataframe(
+display_dataframe(
     summary,
     use_container_width=True,
     hide_index=True,
@@ -186,7 +188,7 @@ fig_distribution.update_layout(
     yaxis_title=f"Concentration ({selected_unit})",
 )
 
-st.plotly_chart(
+render_plotly_chart(
     fig_distribution,
     use_container_width=True,
 )
@@ -245,7 +247,7 @@ if not trend.empty:
         hovermode="x unified",
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig_trend,
         use_container_width=True,
     )
@@ -300,13 +302,13 @@ if not stations.empty:
         xaxis_tickangle=-35,
     )
 
-    st.plotly_chart(
+    render_plotly_chart(
         fig_station,
         use_container_width=True,
     )
 
     with st.expander("View Station Statistics"):
-        st.dataframe(
+        display_dataframe(
             stations,
             use_container_width=True,
             hide_index=True,
@@ -379,7 +381,7 @@ if not correlation.empty:
             height=550,
         )
 
-        st.plotly_chart(
+        render_plotly_chart(
             fig_corr,
             use_container_width=True,
         )
