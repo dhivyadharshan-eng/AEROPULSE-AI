@@ -4,8 +4,6 @@ Centralized theme-aware glass UI.
 Keeps the existing Dark/Light and Glassmorphism controls.
 """
 import streamlit as st
-import plotly.io as pio
-
 
 def render_theme_controls():
     with st.sidebar:
@@ -51,9 +49,6 @@ def apply_global_styles(theme="Dark", glass=True):
                       radial-gradient(circle at 85% 25%, rgba(129,140,248,.10), transparent 35%), #F1F5F9"""
         shadow = "0 10px 30px rgba(15,23,42,.08)"
         blur = "blur(18px)" if glass else "none"
-
-    # Make Plotly Express charts that do not specify a template follow the UI theme.
-    pio.templates.default = "plotly_dark" if is_dark else "plotly_white"
 
     css = f"""
     <style>
