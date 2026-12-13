@@ -1,107 +1,152 @@
-"""Theme-aware Plotly helpers for AEROPULSE AI.
+"""Theme-aware Plotly visualization for AEROPULSE AI."""
 
-Call render_plotly_chart() instead of st.plotly_chart() for charts that
-must follow the in-app Light/Dark selector.
-"""
 import streamlit as st
 
 
-def is_dark_theme():
-    return st.session_state.get("aeropulse_theme", "Dark") == "Dark"
+THEMES = {
+    "Light": {
+        "paper": "#FFFFFF",
+        "plot": "#FFFFFF",
+        "text": "#172033",
+        "muted": "#526176",
+        "grid": "rgba(71,85,105,0.16)",
+        "border": "#D6DEE8",
+        "hover": "#FFFFFF",
+        "colors": [
+            "#0369A1",
+            "#7C3AED",
+            "#047857",
+            "#B45309",
+            "#BE123C",
+            "#0F766E",
+        ],
+    },
+    "Dark": {
+        "paper": "#080D19",
+        "plot": "#0D1524",
+        "text": "#F1F5F9",
+        "muted": "#B6C2D2",
+        "grid": "rgba(148,163,184,0.22)",
+        "border": "#34445B",
+        "hover": "#17243A",
+        "colors": [
+            "#38BDF8",
+            "#A78BFA",
+            "#34D399",
+            "#FBBF24",
+            "#FB7185",
+            "#2DD4BF",
+        ],
+    },
+}
 
 
-def style_plotly_figure(fig, title=None, height=430):
-    """Apply explicit Plotly colours so the selected app theme is respected."""
-    dark = is_dark_theme()
+def get_chart_theme():
+    theme = st.session_state.get(
+        "aeropulse_theme", "Dark"
+    )
 
-    if dark:
-        page_bg = "#080D19"
-        plot_bg = "#0D1524"
-        text = "#F1F5F9"
-        muted = "#B6C2D2"
-        grid = "rgba(148,163,184,0.22)"
-        hover_bg = "#17243A"
-        hover_text = "#F8FAFC"
-        template = "plotly_dark"
-    else:
-        page_bg = "#FFFFFF"
-        plot_bg = "#FFFFFF"
-        text = "#172033"
-        muted = "#526176"
-        grid = "rgba(71,85,105,0.18)"
-        hover_bg = "#FFFFFF"
-        hover_text = "#172033"
-        template = "plotly_white"
+    return THEMES.get(theme, THEMES["Dark"])
 
-    existing_title = None
+
+def style_plotly_figure(fig, title=None, height=450):
+    """Apply consistent colours and typography to a Plotly figure."""
+
+    theme = get_chart_theme()
+
     try:
         existing_title = fig.layout.title.text
     except Exception:
-        pass
+        existing_title = None
 
     fig.update_layout(
-        template=template,
-        title=dict(
-            text=title or existing_title or "",
-            x=0.02,
-            xanchor="left",
-            font=dict(size=19, color=text),
-        ),
-        font=dict(
-            family="Inter, Segoe UI, sans-serif",
-            size=12,
-            color=text,
-        ),
-        paper_bgcolor=page_bg,
-        plot_bgcolor=plot_bg,
+        title={
+            "text": title or existing_title or "Air Quality Analysis",
+            "x": 0.02,
+            "xanchor": "left",
+            "font": {
+                "size": 20,
+                "color": theme["text"],
+            },
+        },
+
+        font={
+            "family": "Inter, Segoe UI, Arial, sans-serif",
+            "size": 13,
+            "color": theme["text"],
+        },
+
+        colorway=theme["colors"],
+
+        paper_bgcolor=theme["paper"],
+        plot_bgcolor=theme["plot"],
+
         height=height,
-        margin=dict(l=24, r=24, t=76, b=48),
-        hovermode="closest",
-        legend=dict(
-            title=None,
-            bgcolor="rgba(0,0,0,0)",
-            font=dict(color=text, size=11),
-        ),
-        hoverlabel=dict(
-            bgcolor=hover_bg,
-            bordercolor=grid,
-            font=dict(color=hover_text, size=12),
-        ),
-        coloraxis_colorbar=dict(
-            tickfont=dict(color=text),
-            title_font=dict(color=text),
-        ),
+
+        margin={
+            "l": 65,
+            "r": 30,
+            "t": 85,
+            "b": 65,
+        },
+
+        hoverlabel={
+            "bgcolor": theme["hover"],
+            "bordercolor": theme["border"],
+            "font": {
+                "color": theme["text"],
+                "size": 13,
+            },
+        },
+
+        legend={
+            "font": {
+                "color": theme["text"],
+                "size": 12,
+            },
+            "bgcolor": "rgba(0,0,0,0)",
+        },
     )
 
     fig.update_xaxes(
-        showgrid=False,
-        zeroline=False,
-        linecolor=grid,
-        tickfont=dict(color=muted),
-        title_font=dict(color=text),
-        automargin=True,
-    )
-    fig.update_yaxes(
         showgrid=True,
-        gridcolor=grid,
+        gridcolor=theme["grid"],
         zeroline=False,
-        linecolor=grid,
-        tickfont=dict(color=muted),
-        title_font=dict(color=text),
+        linecolor=theme["border"],
+        tickfont={"color": theme["muted"]},
+        title_font={"color": theme["text"]},
         automargin=True,
     )
 
-    # Keep map panels legible without replacing their selected map tile layer.
-    fig.update_geos(
-        bgcolor=page_bg,
-        lakecolor=page_bg,
-        landcolor=plot_bg,
-        showland=True,
+    fig.update_yaxes(
+        showgrid=True,
+        gridcolor=theme["grid"],
+        zeroline=False,
+        linecolor=theme["border"],
+        tickfont={"color": theme["muted"]},
+        title_font={"color": theme["text"]},
+        automargin=True,
     )
+
     return fig
 
 
 def render_plotly_chart(fig, **kwargs):
-    """Render a styled Plotly figure without Streamlit overriding its theme."""
+    """Render a theme-aware Plotly chart."""
+
+    title = kwargs.pop("title", None)
+    height = kwargs.pop("height", 450)
+
+    fig = style_plotly_figure(
+        fig,
+        title=title,
+        height=height,
+    )
+
     kwargs.setdefault("use_container_width", True)
-    return st.plotly_chart(fig, theme=None, **kwargs)
+
+    return st.plotly_chart(
+        fig,
+        theme=None,
+        **kwargs,
+    )
