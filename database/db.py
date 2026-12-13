@@ -103,32 +103,38 @@ def _execute_schema(connection, schema):
         )
 
 def init_db():
-    """Initialize the database schema once using a versioned migration."""
+    """
+    Initialize the database safely.
+
+    Uses BEGIN IMMEDIATE to serialize concurrent initialization
+    attempts and prevent schema initialization races.
+    """
+
     schema_path = Path(ROOT) / "database" / "schema.sql"
 
     with connect() as connection:
 
-        # Avoid repeatedly executing schema creation statements.
-        current_version = connection.execute(
-            "PRAGMA user_version"
-        ).fetchone()[0]
-
-        if current_version >= 1:
-            return True
-
-        # Serialize first-time initialization across connections.
+        # Acquire the write reservation before reading the
+        # database version.
         connection.execute("BEGIN IMMEDIATE")
 
-        # Another connection may have initialized the database first.
         current_version = connection.execute(
             "PRAGMA user_version"
         ).fetchone()[0]
 
+        # Database is already initialized.
         if current_version >= 1:
             return True
 
-        schema = schema_path.read_text(encoding="utf-8")
-        _execute_schema(connection, schema)
+        # Read and execute the database schema.
+        schema = schema_path.read_text(
+            encoding="utf-8"
+        )
+
+        _execute_schema(
+            connection,
+            schema
+        )
 
         # Support older database versions.
         _ensure_column(
@@ -149,6 +155,7 @@ def init_db():
         ).fetchone()[0]
 
         if legacy:
+
             upload_id = str(uuid.uuid4())
 
             connection.execute(
@@ -179,8 +186,10 @@ def init_db():
                 (upload_id,),
             )
 
-        # Mark the database schema as initialized.
-        connection.execute("PRAGMA user_version = 1")
+        # Mark schema initialization as completed.
+        connection.execute(
+            "PRAGMA user_version = 1"
+        )
 
     return True
 
