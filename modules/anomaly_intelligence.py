@@ -3,7 +3,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from modules.cache_utils import cache_data
 
+
+@cache_data(ttl=300, max_entries=12, show_spinner=False)
 def analyze_anomaly_patterns(
     observations: pd.DataFrame,
     history_size: int = 12,
