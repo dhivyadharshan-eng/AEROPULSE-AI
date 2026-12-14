@@ -250,3 +250,294 @@ with st.expander("Spatial analysis methodology and limitations"):
         "- Sparse monitoring coverage, different sensor siting, and non-synchronous observations can affect comparisons.\n"
         "- A spatial difference does not identify an emission source or establish a health or regulatory conclusion."
     )
+
+# ============================================================
+# PHASE 10B — ADVANCED POLLUTION PATTERN ANALYSIS
+# ============================================================
+
+st.divider()
+
+st.header("Advanced Pollution Pattern Analysis")
+
+st.caption(
+    "Explore recurring hourly peaks, weekday/weekend differences, "
+    "daily trends, and station-level variability using real "
+    "OpenAQ observations."
+)
+
+st.info(
+    "This section analyses real OpenAQ observations only. "
+    "Timestamps are interpreted in UTC. Missing periods are not "
+    "interpolated, and historical uploads or simulated IoT "
+    "readings are not mixed into this analysis."
+)
+
+from modules.pollution_patterns import analyze_pollution_patterns
+
+
+if raw.empty:
+    st.info(
+        "Pattern analysis requires real OpenAQ observations."
+    )
+
+else:
+    pattern_pollutants = sorted(
+        raw["pollutant"]
+        .dropna()
+        .astype(str)
+        .str.strip()
+        .str.lower()
+        .unique()
+    )
+
+    if not pattern_pollutants:
+        st.warning(
+            "No pollutant labels are available in the OpenAQ observations."
+        )
+
+    else:
+        pattern_default = (
+            pattern_pollutants.index(selected_pollutant)
+            if selected_pollutant in pattern_pollutants
+            else 0
+        )
+
+        pattern_controls = st.columns(3)
+
+        pattern_pollutant = pattern_controls[0].selectbox(
+            "Pattern pollutant",
+            pattern_pollutants,
+            index=pattern_default,
+            key="pattern_analysis_pollutant",
+        )
+
+        pattern_window = pattern_controls[1].selectbox(
+            "Pattern analysis window",
+            [7, 14, 30, 90],
+            index=2,
+            format_func=lambda value: f"Last {value} days",
+            key="pattern_analysis_window",
+        )
+
+        pattern_minimum = pattern_controls[2].number_input(
+            "Minimum observations per station",
+            min_value=1,
+            max_value=10000,
+            value=24,
+            step=1,
+            key="pattern_analysis_minimum",
+        )
+
+        try:
+            pattern_result = analyze_pollution_patterns(
+                raw,
+                pollutant=pattern_pollutant,
+                window_days=int(pattern_window),
+                minimum_observations=int(pattern_minimum),
+            )
+
+            pattern_stations = pattern_result["stations"]
+
+            if pattern_stations.empty:
+                st.warning(pattern_result["message"])
+
+            else:
+                st.caption(
+                    f"Reference observation: "
+                    f"{pattern_result['as_of']:%Y-%m-%d %H:%M UTC} | "
+                    f"Window: {pattern_window} days | "
+                    "Hourly and weekday profiles use UTC."
+                )
+
+                pc1, pc2, pc3, pc4 = st.columns(4)
+
+                pc1.metric(
+                    "Stations analysed",
+                    f"{len(pattern_stations):,}",
+                )
+
+                pc2.metric(
+                    "Observations analysed",
+                    f"{int(pattern_stations['observations'].sum()):,}",
+                )
+
+                pc3.metric(
+                    "Stations with recurring peak",
+                    f"{int(pattern_stations['recurring_peak_hour_utc'].notna().sum()):,}",
+                )
+
+                pc4.metric(
+                    "Increasing daily trend",
+                    f"{int(pattern_stations['trend'].eq('Gradually increasing').sum()):,}",
+                )
+
+                pattern_station_names = (
+                    pattern_stations["station"]
+                    .astype(str)
+                    .tolist()
+                )
+
+                chosen_station = st.selectbox(
+                    "Station for detailed pattern profiles",
+                    pattern_station_names,
+                    key="pattern_analysis_station",
+                )
+
+                chosen_hourly = pattern_result[
+                    "hourly_profile"
+                ].query(
+                    "station == @chosen_station "
+                    "and pollutant == @pattern_pollutant"
+                ).sort_values("hour")
+
+                chosen_weekday = pattern_result[
+                    "weekday_profile"
+                ].query(
+                    "station == @chosen_station "
+                    "and pollutant == @pattern_pollutant"
+                ).sort_values("weekday")
+
+                chosen_daily = pattern_result[
+                    "daily_profile"
+                ].query(
+                    "station == @chosen_station "
+                    "and pollutant == @pattern_pollutant"
+                ).sort_values("date")
+
+                chart_left, chart_right = st.columns(2)
+
+                with chart_left:
+                    if not chosen_hourly.empty:
+                        hourly_figure = px.line(
+                            chosen_hourly,
+                            x="hour",
+                            y="mean_value",
+                            markers=True,
+                            title=(
+                                "Average concentration by hour — "
+                                f"{chosen_station}"
+                            ),
+                            labels={
+                                "hour": "Hour of day (UTC)",
+                                "mean_value": (
+                                    f"Mean ({chosen_hourly['unit'].iloc[0]})"
+                                ),
+                            },
+                        )
+
+                        hourly_figure.update_xaxes(dtick=2)
+
+                        render_plotly_chart(
+                            hourly_figure,
+                            use_container_width=True,
+                        )
+
+                with chart_right:
+                    if not chosen_weekday.empty:
+                        weekday_figure = px.bar(
+                            chosen_weekday,
+                            x="weekday_name",
+                            y="mean_value",
+                            title=(
+                                "Average concentration by weekday — "
+                                f"{chosen_station}"
+                            ),
+                            labels={
+                                "weekday_name": "Day",
+                                "mean_value": (
+                                    f"Mean ({chosen_weekday['unit'].iloc[0]})"
+                                ),
+                            },
+                        )
+
+                        render_plotly_chart(
+                            weekday_figure,
+                            use_container_width=True,
+                        )
+
+                if not chosen_daily.empty:
+                    daily_figure = px.line(
+                        chosen_daily,
+                        x="date",
+                        y="daily_mean",
+                        markers=True,
+                        title=(
+                            f"Daily mean trend — {chosen_station}"
+                        ),
+                        labels={
+                            "date": "Date (UTC)",
+                            "daily_mean": (
+                                f"Daily mean ({chosen_daily['unit'].iloc[0]})"
+                            ),
+                        },
+                    )
+
+                    render_plotly_chart(
+                        daily_figure,
+                        use_container_width=True,
+                    )
+
+                pattern_columns = [
+                    "station",
+                    "unit",
+                    "observations",
+                    "active_days",
+                    "mean_value",
+                    "variability_cv_percent",
+                    "overall_peak_hour_utc",
+                    "recurring_peak_hour_utc",
+                    "recurring_peak_share_percent",
+                    "weekday_mean",
+                    "weekend_mean",
+                    "weekend_difference_percent",
+                    "daily_trend_percent_per_day",
+                    "trend",
+                    "pattern_summary",
+                ]
+
+                display_dataframe(
+                    pattern_stations[pattern_columns],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+                st.download_button(
+                    "Download pollution pattern analysis CSV",
+                    data=pattern_stations.to_csv(
+                        index=False
+                    ).encode("utf-8"),
+                    file_name=(
+                        f"aeropulse_{pattern_pollutant}_"
+                        "pollution_patterns.csv"
+                    ),
+                    mime="text/csv",
+                    key="download_pollution_patterns",
+                )
+
+        except Exception as pattern_error:
+            st.error(
+                "Pollution pattern analysis could not be generated: "
+                f"{pattern_error}"
+            )
+
+
+with st.expander(
+    "Pattern analysis methodology and limitations"
+):
+    st.markdown(
+        "- The analysis window is anchored to the latest valid "
+        "OpenAQ observation.\n"
+        "- Hourly and weekday profiles are descriptive averages, "
+        "not causal explanations.\n"
+        "- Recurring peak hour is reported only when a daily peak "
+        "hour repeats on at least 30% of days with at least three "
+        "observed hours.\n"
+        "- Daily trend is a simple linear slope normalized by the "
+        "window mean; it is not a forecast.\n"
+        "- UTC is used because station-local timezone metadata is "
+        "not guaranteed.\n"
+        "- Missing observations are not filled or interpolated; "
+        "uneven sampling can affect profiles.\n"
+        "- A pattern does not identify an emission source or "
+        "establish a health or regulatory conclusion."
+    )
