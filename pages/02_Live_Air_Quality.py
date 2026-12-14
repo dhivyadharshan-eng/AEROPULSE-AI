@@ -17,7 +17,6 @@ from modules.table_style import display_dataframe
 import pandas as pd
 import plotly.express as px
 
-from datetime import datetime, timezone, timedelta
 from dotenv import load_dotenv
 
 from modules.openaq_collector import run_collection
@@ -101,27 +100,13 @@ if not api_key:
     )
     st.stop()
 
-COOLDOWN_MINUTES = 10
-
-now = datetime.now(timezone.utc)
-
-last_attempt = st.session_state.get("openaq_last_attempt")
-
-should_auto_fetch = (
-    last_attempt is None
-    or now - last_attempt >= timedelta(minutes=COOLDOWN_MINUTES)
-)
-
-if fetch_now or should_auto_fetch:
-
-    st.session_state["openaq_last_attempt"] = now
-
+# Collection is user-triggered so opening the page never waits on remote API
+# calls. Existing observations render immediately from the local database.
+if fetch_now:
     try:
-
         with st.spinner(
-            "Collecting real-world observations from OpenAQ..."
+            "Collecting OpenAQ observations (bounded parallel requests)..."
         ):
-
             result = run_collection(
                 api_key,
                 latitude,
@@ -131,53 +116,22 @@ if fetch_now or should_auto_fetch:
             )
 
         st.session_state["openaq_last_result"] = result
-
         st.success("OpenAQ collection completed successfully.")
-
         col1, col2, col3, col4 = st.columns(4)
-
-        col1.metric(
-            "Measurements Received",
-            f"{result['received']:,}",
-        )
-
-        col2.metric(
-            "New Records Saved",
-            f"{result['inserted']:,}",
-        )
-
-        col3.metric(
-            "Duplicates Ignored",
-            f"{result['duplicates']:,}",
-        )
-
-        col4.metric(
-            "Locations Found",
-            result["locations"],
-        )
-
+        col1.metric("Measurements Received", f"{result['received']:,}")
+        col2.metric("New Records Saved", f"{result['inserted']:,}")
+        col3.metric("Duplicates Ignored", f"{result['duplicates']:,}")
+        col4.metric("Locations Found", result["locations"])
     except Exception as error:
-
         st.error(f"OpenAQ collection failed: {error}")
-
         st.info(
             "Previously stored observations are preserved. "
             "You can retry using Fetch Latest Data."
         )
-
-elif last_attempt is not None:
-
-    remaining = max(
-        0,
-        int(
-            COOLDOWN_MINUTES
-            - (now - last_attempt).total_seconds() / 60
-        ),
-    )
-
+else:
     st.caption(
-        f"Automatic collection cooldown: approximately "
-        f"{remaining} minute(s)."
+        "Stored observations load without contacting OpenAQ. "
+        "Use Fetch Latest Data when you want to refresh the database."
     )
 
 # ==========================================================
@@ -564,21 +518,29 @@ with tab3:
 
     else:
 
-        fig = px.scatter(
-            trend_data,
+        # Aggregate to daily station means for a lightweight visualization.
+        # Raw OpenAQ measurements are preserved and remain downloadable.
+        trend_plot = (
+            trend_data.groupby(
+                ["station", "unit", pd.Grouper(key="timestamp", freq="D")],
+                dropna=False,
+            )["value"]
+            .mean()
+            .reset_index()
+        )
+
+        fig = px.line(
+            trend_plot,
             x="timestamp",
             y="value",
             color="station",
-            hover_data=[
-                "sensor_id",
-                "unit",
-                "city",
-            ],
-            title=f"{selected.upper()} — Actual Measurements",
+            line_dash="unit",
+            title=f"{selected.upper()} — Daily Mean of Actual Measurements",
             labels={
-                "timestamp": "Observation time (UTC)",
-                "value": "Measured value",
+                "timestamp": "Observation date (UTC)",
+                "value": "Daily mean measured value (reported unit)",
                 "station": "Monitoring station",
+                "unit": "Measurement unit",
             },
         )
 
@@ -592,8 +554,9 @@ with tab3:
         )
 
         st.caption(
-            "Measurements from different sensors may have "
-            "different sampling intervals and units."
+            "The chart displays daily means to reduce rendering time. "
+            "Raw OpenAQ observations are unchanged and remain stored in the database. "
+            "Measurements from different sensors may use different units."
         )
 
 # ==========================================================
