@@ -75,3 +75,57 @@ or 1. The default is intentionally conservative.
   altered.
 - Cache invalidation occurs after successful database inserts.
 - No database columns or tables were added or removed.
+
+---
+
+# Phase 9E — Reliability, Error Recovery, Security & Monitoring
+
+## Implemented
+
+- OpenAQ request timeout and retry budgets are configurable with bounded values:
+  `OPENAQ_REQUEST_TIMEOUT_SECONDS` (1–120 seconds) and `OPENAQ_MAX_RETRIES` (1–6).
+- Transient HTTP 408, 425, 429, and 5xx responses receive bounded exponential
+  backoff with jitter. Authentication and non-retryable client errors fail clearly.
+- Remote error response bodies are no longer copied into client exceptions, reducing
+  the chance of leaking provider request metadata into logs or the UI.
+- Collection results distinguish `SUCCESS` from `PARTIAL`. Failed location/sensor
+  request counts are retained in the result and collection history; successful
+  observations from a partial run are still stored.
+- Collection log error text is bounded and redacts the configured OpenAQ API key
+  and common token/password/authorization patterns.
+- Added `modules/health_monitor.py` with read-only SQLite quick-check, required-table
+  checks, database size, and secret-presence reporting. It never returns credential
+  values and does not initialize or migrate the database.
+- The existing administrator-only Database Diagnostics page now displays operational
+  health information. The five primary sidebar sections remain unchanged.
+- Live Air Quality now labels partial collection accurately rather than reporting it
+  as a full success.
+
+## Configuration
+
+Optional Render environment variables:
+
+```env
+OPENAQ_MAX_WORKERS=4
+OPENAQ_MAX_RETRIES=4
+OPENAQ_REQUEST_TIMEOUT_SECONDS=30
+OPENAQ_API_KEY=your_real_key
+AEROPULSE_DIAGNOSTICS_TOKEN=your_long_random_admin_token
+```
+
+Keep real secrets in Render environment variables or Streamlit Secrets. Never commit
+`.env` files or paste credential values into logs or screenshots. The diagnostics
+page should remain protected by `AEROPULSE_DIAGNOSTICS_TOKEN`.
+
+## Database and data safety
+
+- `database/schema.sql` is unchanged; no new tables, columns, or migrations were added.
+- Health checks open SQLite in read-only mode and do not alter measurements.
+- OpenAQ, historical, and simulated records remain separate.
+- Partial collection saves only successfully returned real OpenAQ observations.
+
+## Validation scope
+
+Automated tests cover healthy/missing/partial database states, read-only behavior,
+secret redaction, and existing application behavior. Live API failure injection and
+Render production monitoring still require deployment verification.
