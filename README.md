@@ -133,3 +133,60 @@ Both helpers read the `aeropulse_theme` session-state value set by `modules/ui_t
 The main navigation is configured in `app.py`. The AI Intelligence page embeds the existing AI feature pages; keep their filenames stable unless you also update the mapping in `pages/04_AI_Intelligence.py`.
 
 The theme update does not change OpenAQ collection, SQLite schema/storage, data preparation, prediction, or anomaly-detection algorithms.
+
+
+## Phase 8 — AI Intelligence
+
+All AI capabilities are embedded inside the existing **AI Intelligence** page.
+The primary sidebar remains exactly five sections: Overview, Live Air Quality,
+Analytics, AI Intelligence and Reports.
+
+### Internal AI Intelligence sections
+
+1. AI Intelligence Overview
+2. AI Forecasting
+3. Pollution Intelligence (Phase 8A)
+4. Anomaly Intelligence (Phase 8C)
+5. Intelligent Alerts (Phase 8D)
+6. Decision Support (Phase 8E)
+
+### Phase 8B forecasting
+
+The daily PM2.5 forecaster evaluates a chronological holdout, compares model
+error with a persistence baseline, and recursively estimates up to 14 future
+days. The displayed range uses the 90th percentile of absolute chronological
+holdout errors. It is an empirical error range, not a probabilistic guarantee.
+Forecasting requires sufficient daily history and does not interpolate missing
+days. Weather inputs are not currently used because aligned future weather
+forecasts are not available in this workflow.
+
+### Phase 8C anomaly intelligence
+
+Anomaly analysis compares each observation only with earlier observations
+from the same sensor, pollutant and unit. A robust median/MAD baseline with an
+IQR fallback is used. The workflow distinguishes isolated spikes from repeated
+elevation and does not treat a single unusual observation as an emergency.
+
+### Phase 8D intelligent alerts
+
+Alerts include location, pollutant, measured value, severity, explanation,
+baseline comparison and a recommended verification/monitoring action. This
+Phase 8 alert view is generated from available OpenAQ observations and does
+not change the existing persistent alert database schema.
+
+### Phase 8E decision support
+
+Recommendations are generated for residents, institutions and researchers
+from supplied hotspot and anomaly evidence. The engine does not infer emission
+sources, causal explanations or regulatory violations. When evidence is
+missing, it explicitly recommends collecting or validating data.
+
+### Phase 8F integration
+
+The AI Intelligence page provides six internal sections without adding primary
+sidebar entries. The original database schema and storage modules are retained.
+Historical uploads, real OpenAQ observations and simulated IoT readings remain
+separate. Forecasts are labelled as estimates and never represented as actual
+measurements.
+
+Run the full test suite with `pytest -q`. The Phase 8 implementation ZIP was validated with 16 passing tests.
