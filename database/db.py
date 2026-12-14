@@ -1,8 +1,10 @@
-
+```python
 """AEROPULSE AI - Central SQLite database operations."""
 
 import sqlite3
 import uuid
+import threading
+
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,8 +15,15 @@ from config import DB_PATH as CONFIG_DB_PATH
 from config import ROOT
 
 
+# ==========================================================
+# DATABASE CONFIGURATION
+# ==========================================================
+
 # Keep DB_PATH at module level so tests can replace it.
 DB_PATH = CONFIG_DB_PATH
+
+_WAL_READY_PATHS = set()
+_WAL_LOCK = threading.Lock()
 
 
 def _utc_now():
@@ -24,42 +33,121 @@ def _utc_now():
 def _timestamp(value):
     """Convert a timestamp to a consistent UTC ISO string."""
     parsed = pd.to_datetime(value, errors="coerce", utc=True)
+
     if pd.isna(parsed):
         return None
+
     return parsed.isoformat()
 
 
 def _value(value):
     """Convert pandas missing values into SQLite-compatible values."""
+
     if pd.isna(value):
         return None
+
     if isinstance(value, pd.Timestamp):
         return _timestamp(value)
+
     return value
-    
+
+
+# ==========================================================
+# SQLITE WAL INITIALIZATION
+# ==========================================================
+
+def _enable_wal_mode():
+    """
+    Enable SQLite Write-Ahead Logging.
+
+    WAL allows readers and writers to work concurrently.
+    """
+
+    path = Path(DB_PATH).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    path_key = str(path)
+
+    if path_key in _WAL_READY_PATHS:
+        return
+
+    with _WAL_LOCK:
+
+        if path_key in _WAL_READY_PATHS:
+            return
+
+        connection = sqlite3.connect(
+            str(path),
+            timeout=60,
+        )
+
+        try:
+
+            connection.execute(
+                "PRAGMA busy_timeout = 60000"
+            )
+
+            result = connection.execute(
+                "PRAGMA journal_mode = WAL"
+            ).fetchone()
+
+            if not result or str(result[0]).lower() != "wal":
+                raise RuntimeError(
+                    "Unable to enable SQLite WAL mode."
+                )
+
+            _WAL_READY_PATHS.add(path_key)
+
+        finally:
+            connection.close()
+
+
+# ==========================================================
+# DATABASE CONNECTION
+# ==========================================================
+
 @contextmanager
 def connect():
-    """Open a database connection with safe commit/rollback handling."""
+    """Open a database connection with safe transaction handling."""
+
     path = Path(DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
 
     connection = sqlite3.connect(
         str(path),
         timeout=60,
+        check_same_thread=False,
     )
 
     connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA busy_timeout = 60000")
+
+    connection.execute(
+        "PRAGMA busy_timeout = 60000"
+    )
+
+    connection.execute(
+        "PRAGMA foreign_keys = ON"
+    )
 
     try:
+
         yield connection
+
         connection.commit()
+
     except Exception:
+
         connection.rollback()
         raise
+
     finally:
+
         connection.close()
+
+
+# ==========================================================
+# SCHEMA HELPERS
+# ==========================================================
 
 def _ensure_column(connection, table, column, definition):
     """Add a column if it does not already exist."""
@@ -72,25 +160,29 @@ def _ensure_column(connection, table, column, definition):
     }
 
     if column not in existing:
+
         connection.execute(
             f"ALTER TABLE {table} ADD COLUMN {column} {definition}"
         )
-        
+
+
 def _execute_schema(connection, schema):
     """Execute schema statements without executescript's implicit commit."""
+
     statement = ""
 
     for line in schema.splitlines():
+
         statement += line + "\n"
 
         if sqlite3.complete_statement(statement):
+
             sql = statement.strip()
             statement = ""
 
             if sql:
                 connection.execute(sql)
 
-    # Ignore a trailing comment or whitespace, but reject incomplete SQL.
     remaining = [
         line.strip()
         for line in statement.splitlines()
@@ -98,45 +190,58 @@ def _execute_schema(connection, schema):
     ]
 
     if remaining:
+
         raise ValueError(
             "Incomplete SQL statement found in database/schema.sql"
         )
+
+
+# ==========================================================
+# DATABASE INITIALIZATION
+# ==========================================================
 
 def init_db():
     """
     Initialize the database safely.
 
-    Uses BEGIN IMMEDIATE to serialize concurrent initialization
-    attempts and prevent schema initialization races.
+    Avoid unnecessary write locks after initialization.
     """
 
     schema_path = Path(ROOT) / "database" / "schema.sql"
 
+    _enable_wal_mode()
+
     with connect() as connection:
 
-        # Acquire the write reservation before reading the
-        # database version.
-        connection.execute("BEGIN IMMEDIATE")
-
+        # Fast read-only check.
         current_version = connection.execute(
             "PRAGMA user_version"
         ).fetchone()[0]
 
-        # Database is already initialized.
         if current_version >= 1:
             return True
 
-        # Read and execute the database schema.
+        # Acquire a write reservation only when initialization
+        # is actually required.
+        connection.execute("BEGIN IMMEDIATE")
+
+        # Recheck after acquiring the lock.
+        current_version = connection.execute(
+            "PRAGMA user_version"
+        ).fetchone()[0]
+
+        if current_version >= 1:
+            return True
+
         schema = schema_path.read_text(
             encoding="utf-8"
         )
 
         _execute_schema(
             connection,
-            schema
+            schema,
         )
 
-        # Support older database versions.
         _ensure_column(
             connection,
             "historical_readings",
@@ -144,7 +249,7 @@ def init_db():
             "TEXT",
         )
 
-        # Recover previously uploaded historical records.
+        # Recover older uploaded records.
         legacy = connection.execute(
             """
             SELECT COUNT(*)
@@ -186,7 +291,6 @@ def init_db():
                 (upload_id,),
             )
 
-        # Mark schema initialization as completed.
         connection.execute(
             "PRAGMA user_version = 1"
         )
@@ -194,8 +298,12 @@ def init_db():
     return True
 
 
+# ==========================================================
+# HISTORICAL DATA
+# ==========================================================
+
 def _save_historical_rows(frame, upload_id=None):
-    """Insert historical rows and return the number newly stored."""
+
     if frame is None or frame.empty:
         return 0
 
@@ -211,7 +319,9 @@ def _save_historical_rows(frame, upload_id=None):
     inserted = 0
 
     with connect() as connection:
+
         for _, row in data.iterrows():
+
             station = _value(row.get("station"))
             timestamp = _timestamp(row.get("timestamp"))
             pm25 = _value(row.get("pm25"))
@@ -220,6 +330,7 @@ def _save_historical_rows(frame, upload_id=None):
                 continue
 
             station = str(station).strip()
+
             if not station:
                 continue
 
@@ -283,16 +394,16 @@ def _save_historical_rows(frame, upload_id=None):
 
 
 def save_historical(frame):
-    """Save historical observations without creating an upload batch."""
     init_db()
     return _save_historical_rows(frame)
 
 
 def load_historical():
-    """Load historical observations as a pandas DataFrame."""
+
     init_db()
 
     with connect() as connection:
+
         return pd.read_sql_query(
             """
             SELECT
@@ -315,7 +426,7 @@ def load_historical():
 
 
 def save_uploaded_historical(frame, filename):
-    """Save an uploaded CSV and register its batch for safe removal."""
+
     init_db()
 
     if frame is None or frame.empty:
@@ -324,6 +435,7 @@ def save_uploaded_historical(frame, filename):
     upload_id = str(uuid.uuid4())
 
     with connect() as connection:
+
         connection.execute(
             """
             INSERT INTO upload_batches (
@@ -337,9 +449,13 @@ def save_uploaded_historical(frame, filename):
             (upload_id, str(filename), _utc_now()),
         )
 
-    inserted = _save_historical_rows(frame, upload_id=upload_id)
+    inserted = _save_historical_rows(
+        frame,
+        upload_id=upload_id,
+    )
 
     with connect() as connection:
+
         connection.execute(
             """
             UPDATE upload_batches
@@ -356,10 +472,11 @@ def save_uploaded_historical(frame, filename):
 
 
 def list_upload_batches():
-    """Return uploaded-file records for the dashboard."""
+
     init_db()
 
     with connect() as connection:
+
         return pd.read_sql_query(
             """
             SELECT
@@ -375,10 +492,11 @@ def list_upload_batches():
 
 
 def remove_upload_batch(upload_id):
-    """Delete only historical records belonging to one uploaded file."""
+
     init_db()
 
     with connect() as connection:
+
         batch = connection.execute(
             """
             SELECT upload_id
@@ -398,6 +516,7 @@ def remove_upload_batch(upload_id):
             """,
             (str(upload_id),),
         )
+
         removed_records = cursor.rowcount
 
         cursor = connection.execute(
@@ -407,6 +526,7 @@ def remove_upload_batch(upload_id):
             """,
             (str(upload_id),),
         )
+
         removed_files = cursor.rowcount
 
     return {
@@ -416,10 +536,11 @@ def remove_upload_batch(upload_id):
 
 
 def remove_all_upload_batches():
-    """Remove tracked uploads without touching other historical sources."""
+
     init_db()
 
     with connect() as connection:
+
         removed_records = connection.execute(
             """
             SELECT COUNT(*)
@@ -443,7 +564,9 @@ def remove_all_upload_batches():
             """
         )
 
-        connection.execute("DELETE FROM upload_batches")
+        connection.execute(
+            "DELETE FROM upload_batches"
+        )
 
     return {
         "files": int(removed_files),
@@ -451,8 +574,12 @@ def remove_all_upload_batches():
     }
 
 
+# ==========================================================
+# SIMULATED IOT DATA
+# ==========================================================
+
 def save_simulated(frame):
-    """Save virtual IoT readings separately from real observations."""
+
     init_db()
 
     if frame is None or frame.empty:
@@ -466,6 +593,7 @@ def save_simulated(frame):
         "temperature",
         "humidity",
     }
+
     missing = required - set(frame.columns)
 
     if missing:
@@ -476,7 +604,9 @@ def save_simulated(frame):
     inserted = 0
 
     with connect() as connection:
+
         for _, row in frame.iterrows():
+
             station = _value(row.get("station"))
             timestamp = _timestamp(row.get("timestamp"))
 
@@ -510,16 +640,18 @@ def save_simulated(frame):
                     _value(row.get("longitude")),
                 ),
             )
+
             inserted += cursor.rowcount
 
     return inserted
 
 
 def load_simulated():
-    """Load virtual IoT readings."""
+
     init_db()
 
     with connect() as connection:
+
         return pd.read_sql_query(
             """
             SELECT
@@ -540,8 +672,13 @@ def load_simulated():
         )
 
 
+# ==========================================================
+# REAL OPENAQ OBSERVATIONS
+# ==========================================================
+
 def save_openaq_observations(frame):
-    """Store real OpenAQ observations, ignoring duplicate sensor readings."""
+    """Store real OpenAQ observations and ignore duplicates."""
+
     init_db()
 
     if frame is None or frame.empty:
@@ -555,6 +692,7 @@ def save_openaq_observations(frame):
         "timestamp",
         "value",
     }
+
     missing = required - set(frame.columns)
 
     if missing:
@@ -566,8 +704,11 @@ def save_openaq_observations(frame):
     inserted = 0
 
     with connect() as connection:
+
         for _, row in frame.iterrows():
+
             timestamp = _timestamp(row.get("timestamp"))
+
             if timestamp is None:
                 continue
 
@@ -618,10 +759,11 @@ def save_openaq_observations(frame):
 
 
 def load_openaq_observations():
-    """Load real OpenAQ observations without mixing other data sources."""
+
     init_db()
 
     with connect() as connection:
+
         return pd.read_sql_query(
             """
             SELECT
@@ -643,3 +785,4 @@ def load_openaq_observations():
             """,
             connection,
         )
+```
