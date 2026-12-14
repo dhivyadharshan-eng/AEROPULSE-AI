@@ -1,12 +1,10 @@
 """
-AEROPULSE AI — Unified AI Intelligence Center
-Phase 6A navigation consolidation + Phase 8A Pollution Intelligence.
+AEROPULSE AI — Unified AI Intelligence Center.
+Phase 8A–8F features remain inside this single primary navigation page.
 """
-
 import ast
 from pathlib import Path
 import streamlit as st
-
 
 st.set_page_config(
     page_title="AI Intelligence | AEROPULSE AI",
@@ -16,28 +14,28 @@ st.set_page_config(
 
 st.title("AI Intelligence Center")
 st.caption(
-    "Forecasting, pollution intelligence, AQI classification, "
-    "anomaly detection, persistent alerts and temporal spike analysis."
+    "Explainable pollution intelligence, multi-day forecasts, anomaly analysis, "
+    "evidence-based alerts and decision support."
 )
 st.info(
-    "AI modules remain inside this single navigation section. "
-    "No additional primary sidebar navigation items are created."
+    "All AI capabilities are organized here. The five primary sidebar sections "
+    "remain unchanged; no additional primary navigation pages are created."
 )
 
 BASE_DIR = Path(__file__).resolve().parent
 
 AI_MODULES = {
-    "AI Predictions": {"file": "05_AI_Prediction.py", "icon": "🤖"},
+    "AI Intelligence Overview": {"file": "15_AI_Intelligence_Overview.py", "icon": "🧭"},
+    "AI Forecasting": {"file": "05_AI_Prediction.py", "icon": "📈"},
     "Pollution Intelligence": {"file": "14_Pollution_Intelligence.py", "icon": "📍"},
-    "AQI Classification": {"file": "10_AQI_Classification.py", "icon": "🌡️"},
-    "Anomaly Detection": {"file": "06_Anomaly_Detection.py", "icon": "🚨"},
-    "Alert Center": {"file": "11_Anomaly_Alert_Center.py", "icon": "🔔"},
-    "Temporal Spike Detection": {"file": "12_Temporal_Spike_Detection.py", "icon": "📈"},
+    "Anomaly Intelligence": {"file": "16_Anomaly_Intelligence.py", "icon": "🔎"},
+    "Intelligent Alerts": {"file": "17_Intelligent_Alerts.py", "icon": "🔔"},
+    "Decision Support": {"file": "18_Decision_Support.py", "icon": "🧠"},
 }
 
 
 class EmbeddedPageStop(Exception):
-    """Stops only the currently embedded AI module."""
+    """Stop only the currently embedded AI module."""
 
 
 class PageTransformer(ast.NodeTransformer):
@@ -95,7 +93,7 @@ def run_ai_module(filename):
 
 st.divider()
 selected_module = st.radio(
-    "AI Intelligence Modules",
+    "AI Intelligence Sections",
     options=list(AI_MODULES.keys()),
     format_func=lambda name: f"{AI_MODULES[name]['icon']}  {name}",
     horizontal=True,
@@ -109,4 +107,4 @@ st.subheader(f"{module['icon']} {selected_module}")
 run_ai_module(module["file"])
 
 st.divider()
-st.caption("AEROPULSE AI | Unified AI Intelligence Center")
+st.caption("AEROPULSE AI | Phase 8 | Unified AI Intelligence Center")
