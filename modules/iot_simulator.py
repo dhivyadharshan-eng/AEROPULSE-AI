@@ -8,7 +8,7 @@ def generate_readings(count=12, seed=42, stations=None, start=None):
     now=pd.Timestamp.now(tz="UTC") if start is None else pd.Timestamp(start)
     rows=[]
     for i in range(int(count)):
-        st=stations[i%len(stations)]; ts=now-pd.Timedelta((count-i-1)*5,unit="min"); hour=ts.hour
+        st=stations[i%len(stations)]; ts=now-pd.Timedelta((count-i-1)*15,unit="min"); hour=ts.hour
         commute=12 if 7<=hour<=10 or 17<=hour<=21 else 0
         seasonal=float(5*np.sin(2*np.pi*(ts.day_of_year/365)))
         pm25=max(2,float(st["baseline"]+commute+seasonal+rng.normal(0,5)+(rng.uniform(15,35) if rng.random()<.06 else 0)))
