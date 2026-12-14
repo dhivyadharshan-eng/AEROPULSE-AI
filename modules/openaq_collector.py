@@ -13,6 +13,7 @@ from modules.openaq_storage import (
     save_observations,
     log_collection
 )
+from modules.health_monitor import redact_sensitive_text
 
 
 logger = logging.getLogger(__name__)
@@ -61,30 +62,34 @@ def run_collection(
         })
 
         inserted = save_observations(data)
+        collection_stats = client.last_collection_stats
+        failed_locations = collection_stats.get("failed_locations", 0)
+        failed_sensors = collection_stats.get("failed_sensors", 0)
+        status = "PARTIAL" if failed_locations or failed_sensors else "SUCCESS"
 
         log_collection(
             started,
-            "SUCCESS",
-            locations,
-            sensors,
+            status,
+            collection_stats.get("locations_selected", locations),
+            collection_stats.get("sensors_selected", sensors),
             received,
-            inserted
+            inserted,
+            (
+                f"Partial collection: {failed_locations} location request(s), "
+                f"{failed_sensors} sensor request(s) failed."
+                if status == "PARTIAL" else None
+            ),
         )
 
         return {
-
-            "status": "SUCCESS",
-
+            "status": status,
             "locations": locations,
-
             "sensors": sensors,
-
             "received": received,
-
             "inserted": inserted,
-
-            "duplicates": received - inserted
-
+            "duplicates": received - inserted,
+            "failed_locations": failed_locations,
+            "failed_sensors": failed_sensors,
         }
 
     except Exception as exc:
@@ -98,7 +103,7 @@ def run_collection(
             sensors,
             received,
             inserted,
-            str(exc)
+            redact_sensitive_text(exc, secrets=(api_key or "",))
         )
 
         raise
