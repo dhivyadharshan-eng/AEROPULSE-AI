@@ -84,6 +84,39 @@ if not db_path.is_file():
     st.stop()
 
 # --------------------------------------------------
+# PHASE 9E OPERATIONAL HEALTH (READ ONLY)
+# --------------------------------------------------
+
+from modules.health_monitor import get_system_health
+
+st.subheader("2. Operational Health")
+health = get_system_health(db_path=db_path)
+db_health = health["database"]
+config_health = health["configuration"]
+
+health_col1, health_col2, health_col3 = st.columns(3)
+with health_col1:
+    st.metric("SQLite integrity", db_health["integrity"].upper())
+with health_col2:
+    st.metric("Database status", db_health["status"].upper())
+with health_col3:
+    st.metric("OpenAQ API key", config_health["openaq_api_key"].upper())
+
+if db_health["status"] == "healthy":
+    st.success("Database integrity and required application tables are healthy.")
+elif db_health["status"] == "warning":
+    st.warning(db_health["error"])
+else:
+    st.error(db_health["error"] or "Database health check failed.")
+
+if db_health["missing_tables"]:
+    st.caption("Missing tables: " + ", ".join(db_health["missing_tables"]))
+
+st.caption(
+    "Health checks use read-only SQLite access. Secret values are never displayed."
+)
+
+# --------------------------------------------------
 # OPEN DATABASE IN READ-ONLY MODE
 # --------------------------------------------------
 
