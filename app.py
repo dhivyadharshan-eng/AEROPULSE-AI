@@ -1,3 +1,9 @@
+"""
+AEROPULSE AI
+Central Application Entry Point
+Phase 6A - Five-section Navigation
+"""
+
 import streamlit as st
 
 from modules.ui_theme import (
@@ -19,7 +25,7 @@ st.set_page_config(
 
 
 # ==========================================================
-# GLOBAL THEME SETTINGS
+# GLOBAL THEME
 # ==========================================================
 
 theme, glass = render_theme_controls()
@@ -38,7 +44,7 @@ with st.sidebar:
 
     st.markdown(
         """
-        <div style="padding: 10px 0 18px 0;">
+        <div style="padding: 12px 0 18px 0;">
 
             <div style="
                 font-size: 27px;
@@ -49,7 +55,7 @@ with st.sidebar:
             </div>
 
             <div style="
-                font-size: 12px;
+                font-size: 11px;
                 opacity: 0.7;
                 letter-spacing: 2px;
             ">
@@ -71,12 +77,14 @@ with st.sidebar:
 # ==========================================================
 
 overview = [
+
     st.Page(
         "pages/01_Overview.py",
-        title="Overview",
+        title="Overview Dashboard",
         icon="🏠",
         default=True,
-    )
+    ),
+
 ]
 
 
@@ -85,11 +93,19 @@ overview = [
 # ==========================================================
 
 live_air_quality = [
+
     st.Page(
         "pages/02_Live_Air_Quality.py",
-        title="Live Air Quality",
+        title="Live Monitoring",
+        icon="📡",
+    ),
+
+    st.Page(
+        "pages/02_Real_Air_Quality.py",
+        title="Real Air Quality",
         icon="🌍",
-    )
+    ),
+
 ]
 
 
@@ -98,11 +114,37 @@ live_air_quality = [
 # ==========================================================
 
 analytics = [
+
     st.Page(
         "pages/04_Exploratory_Analysis.py",
-        title="Analytics",
+        title="Exploratory Analysis",
         icon="📊",
-    )
+    ),
+
+    st.Page(
+        "pages/03_Data_Quality.py",
+        title="Data Quality",
+        icon="🧹",
+    ),
+
+    st.Page(
+        "pages/08_Geographic_Analysis.py",
+        title="Geographic Analysis",
+        icon="🗺️",
+    ),
+
+    st.Page(
+        "pages/07_Database_Diagnostics.py",
+        title="Database Diagnostics",
+        icon="🗄️",
+    ),
+
+    st.Page(
+        "pages/09_AI_Data_Preparation.py",
+        title="AI Data Preparation",
+        icon="⚙️",
+    ),
+
 ]
 
 
@@ -111,11 +153,13 @@ analytics = [
 # ==========================================================
 
 ai_intelligence = [
+
     st.Page(
         "pages/04_AI_Intelligence.py",
-        title="AI Intelligence",
+        title="AI Intelligence Center",
         icon="🤖",
-    )
+    ),
+
 ]
 
 
@@ -124,11 +168,13 @@ ai_intelligence = [
 # ==========================================================
 
 reports = [
+
     st.Page(
         "pages/13_Reports.py",
-        title="Reports",
+        title="Reports & Downloads",
         icon="📑",
-    )
+    ),
+
 ]
 
 
@@ -137,15 +183,30 @@ reports = [
 # ==========================================================
 
 navigation = st.navigation(
+
     {
+
         "OVERVIEW": overview,
+
         "LIVE AIR QUALITY": live_air_quality,
+
         "ANALYTICS": analytics,
+
         "AI INTELLIGENCE": ai_intelligence,
+
         "REPORTS": reports,
+
     },
+
     position="sidebar",
+
     expanded=True,
+
 )
+
+
+# ==========================================================
+# RUN APPLICATION
+# ==========================================================
 
 navigation.run()
