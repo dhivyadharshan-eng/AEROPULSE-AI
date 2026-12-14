@@ -8,10 +8,13 @@ claim that relative station rankings are official regulatory classifications.
 import numpy as np
 import pandas as pd
 
+from modules.cache_utils import cache_data
+
 
 REQUIRED_COLUMNS = {"station", "timestamp", "pollutant", "value"}
 
 
+@cache_data(ttl=300, max_entries=12, show_spinner=False)
 def analyze_pollution_intelligence(
     observations: pd.DataFrame,
     pm25_threshold: float = 60.0,
