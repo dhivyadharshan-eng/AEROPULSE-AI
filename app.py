@@ -1,7 +1,7 @@
 """
 AEROPULSE AI
 Central Application Entry Point
-Phase 6A - Five-section Navigation
+Clean five-page navigation with shared appearance controls.
 """
 
 import streamlit as st
@@ -25,15 +25,11 @@ st.set_page_config(
 
 
 # ==========================================================
-# GLOBAL THEME
+# GLOBAL APPEARANCE
 # ==========================================================
 
 theme, glass = render_theme_controls()
-
-apply_global_styles(
-    theme=theme,
-    glass=glass,
-)
+apply_global_styles(theme=theme, glass=glass)
 
 
 # ==========================================================
@@ -41,11 +37,9 @@ apply_global_styles(
 # ==========================================================
 
 with st.sidebar:
-
     st.markdown(
         """
-        <div style="padding: 12px 0 18px 0;">
-
+        <div style="padding: 10px 0 18px 0;">
             <div style="
                 font-size: 27px;
                 font-weight: 800;
@@ -53,7 +47,6 @@ with st.sidebar:
             ">
                 🌿 AEROPULSE
             </div>
-
             <div style="
                 font-size: 11px;
                 opacity: 0.7;
@@ -61,147 +54,59 @@ with st.sidebar:
             ">
                 ENVIRONMENTAL INTELLIGENCE
             </div>
-
         </div>
         """,
         unsafe_allow_html=True,
     )
-
     st.caption("Monitor. Understand. Predict.")
-
     st.divider()
 
 
 # ==========================================================
-# 1. OVERVIEW
+# EXACTLY FIVE SIDEBAR NAVIGATION ITEMS
+#
+# Use a flat list rather than grouped navigation. Grouped
+# navigation creates section headings plus child links,
+# which made the sidebar appear to contain many tabs.
+#
+# The existing feature pages and modules are retained in
+# the repository. This change only controls the five
+# primary entry points shown in the sidebar.
 # ==========================================================
 
-overview = [
-
+pages = [
     st.Page(
         "pages/01_Overview.py",
-        title="Overview Dashboard",
+        title="Overview",
         icon="🏠",
         default=True,
     ),
-
-]
-
-
-# ==========================================================
-# 2. LIVE AIR QUALITY
-# ==========================================================
-
-live_air_quality = [
-
     st.Page(
         "pages/02_Live_Air_Quality.py",
-        title="Live Monitoring",
-        icon="📡",
-    ),
-
-    st.Page(
-        "pages/02_Real_Air_Quality.py",
-        title="Real Air Quality",
+        title="Live Air Quality",
         icon="🌍",
     ),
-
-]
-
-
-# ==========================================================
-# 3. ANALYTICS
-# ==========================================================
-
-analytics = [
-
     st.Page(
         "pages/04_Exploratory_Analysis.py",
-        title="Exploratory Analysis",
+        title="Analytics",
         icon="📊",
     ),
-
-    st.Page(
-        "pages/03_Data_Quality.py",
-        title="Data Quality",
-        icon="🧹",
-    ),
-
-    st.Page(
-        "pages/08_Geographic_Analysis.py",
-        title="Geographic Analysis",
-        icon="🗺️",
-    ),
-
-    st.Page(
-        "pages/07_Database_Diagnostics.py",
-        title="Database Diagnostics",
-        icon="🗄️",
-    ),
-
-    st.Page(
-        "pages/09_AI_Data_Preparation.py",
-        title="AI Data Preparation",
-        icon="⚙️",
-    ),
-
-]
-
-
-# ==========================================================
-# 4. AI INTELLIGENCE
-# ==========================================================
-
-ai_intelligence = [
-
     st.Page(
         "pages/04_AI_Intelligence.py",
-        title="AI Intelligence Center",
+        title="AI Intelligence",
         icon="🤖",
     ),
-
-]
-
-
-# ==========================================================
-# 5. REPORTS
-# ==========================================================
-
-reports = [
-
     st.Page(
         "pages/13_Reports.py",
-        title="Reports & Downloads",
+        title="Reports",
         icon="📑",
     ),
-
 ]
 
 
-# ==========================================================
-# CENTRALIZED NAVIGATION
-# ==========================================================
-
 navigation = st.navigation(
-
-    {
-
-        "OVERVIEW": overview,
-
-        "LIVE AIR QUALITY": live_air_quality,
-
-        "ANALYTICS": analytics,
-
-        "AI INTELLIGENCE": ai_intelligence,
-
-        "REPORTS": reports,
-
-    },
-
+    pages,
     position="sidebar",
-
-    expanded=True,
-
 )
 
 
