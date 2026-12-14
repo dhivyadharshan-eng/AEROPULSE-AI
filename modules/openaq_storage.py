@@ -1,10 +1,13 @@
 """AEROPULSE AI - OpenAQ database storage."""
 
+import os
+
 import pandas as pd
 
 from datetime import datetime, timezone
 
 from modules.cache_utils import cache_data, clear_data_cache
+from modules.health_monitor import redact_sensitive_text
 
 from database.db import (
     init_db,
@@ -119,7 +122,10 @@ def log_collection(
             sensors,
             received,
             inserted,
-            error,
+            redact_sensitive_text(
+                error,
+                secrets=(os.getenv("OPENAQ_API_KEY", ""),),
+            ) if error else None,
         ))
 
 
