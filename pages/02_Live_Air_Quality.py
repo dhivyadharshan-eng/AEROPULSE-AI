@@ -116,7 +116,15 @@ if fetch_now:
             )
 
         st.session_state["openaq_last_result"] = result
-        st.success("OpenAQ collection completed successfully.")
+        if result.get("status") == "PARTIAL":
+            st.warning(
+                "OpenAQ collection completed partially. Some location or sensor "
+                "requests failed; successfully retrieved observations were saved. "
+                f"Failed locations: {result.get('failed_locations', 0)}, "
+                f"failed sensors: {result.get('failed_sensors', 0)}."
+            )
+        else:
+            st.success("OpenAQ collection completed successfully.")
         col1, col2, col3, col4 = st.columns(4)
         col1.metric("Measurements Received", f"{result['received']:,}")
         col2.metric("New Records Saved", f"{result['inserted']:,}")
