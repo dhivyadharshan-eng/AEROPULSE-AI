@@ -41,3 +41,32 @@ def test_init_migrates_previously_uploaded_rows(tmp_path,monkeypatch):
     assert batch.filename.startswith("Previously uploaded data")
     assert db.remove_upload_batch(batch.upload_id)=={"files":1,"records":1}
     assert db.load_historical().empty
+
+
+def test_openaq_bulk_insert_preserves_deduplication(tmp_path, monkeypatch):
+    import database.db as db
+
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "openaq.sqlite3")
+    db.init_db()
+    observations = pd.DataFrame([
+        {
+            "location_id": 10, "sensor_id": 101, "station": "Station A",
+            "city": "Chennai", "pollutant": "pm25",
+            "timestamp": "2026-12-14T10:00:00Z", "value": 24.5,
+            "unit": "µg/m³", "latitude": 13.08, "longitude": 80.27,
+            "source": "OpenAQ API v3",
+        },
+        {
+            "location_id": 10, "sensor_id": 101, "station": "Station A",
+            "city": "Chennai", "pollutant": "pm25",
+            "timestamp": "2026-12-14T11:00:00Z", "value": 25.5,
+            "unit": "µg/m³", "latitude": 13.08, "longitude": 80.27,
+            "source": "OpenAQ API v3",
+        },
+    ])
+
+    assert db.save_openaq_observations(observations) == 2
+    assert db.save_openaq_observations(observations) == 0
+    loaded = db.load_openaq_observations()
+    assert len(loaded) == 2
+    assert set(loaded["sensor_id"]) == {101}
