@@ -8,6 +8,7 @@ happen on copies returned by the storage layer.
 import numpy as np
 import pandas as pd
 
+from modules.cache_utils import cache_data
 from modules.openaq_storage import load_observations
 
 
@@ -21,6 +22,7 @@ REQUIRED_COLUMNS = [
 DUPLICATE_KEY = ["sensor_id", "pollutant", "timestamp"]
 
 
+@cache_data(ttl=60, show_spinner=False)
 def load_raw_openaq():
     """Load only records stored in the dedicated OpenAQ table."""
     frame = load_observations()
@@ -135,6 +137,7 @@ def inspect_openaq_data(raw):
     }
 
 
+@cache_data(ttl=300, max_entries=12, show_spinner=False)
 def prepare_openaq_observations(raw):
     """Create a cleaned observation-level copy for ML preparation."""
     if raw.empty:
