@@ -6,6 +6,7 @@ import math
 import os
 import time
 import threading
+import random
 from concurrent.futures import ThreadPoolExecutor
 
 from datetime import datetime, timedelta, timezone
@@ -22,6 +23,8 @@ DEFAULT_MAX_PAGES = 100
 
 MAX_RETRIES = 4
 REQUEST_TIMEOUT_SECONDS = 30
+MAX_ALLOWED_RETRIES = 6
+MAX_ALLOWED_TIMEOUT_SECONDS = 120
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +108,7 @@ class OpenAQClient:
 
     def __init__(self, api_key=None):
 
-        self.api_key = api_key or os.getenv("OPENAQ_API_KEY")
+        self.api_key = (api_key or os.getenv("OPENAQ_API_KEY") or "").strip()
 
         if not self.api_key:
             raise OpenAQAuthenticationError(
@@ -134,6 +137,26 @@ class OpenAQClient:
             "OPENAQ_MAX_WORKERS",
             maximum=8,
         )
+        self.max_retries = positive_int(
+            os.getenv("OPENAQ_MAX_RETRIES", str(MAX_RETRIES)),
+            "OPENAQ_MAX_RETRIES",
+            maximum=MAX_ALLOWED_RETRIES,
+        )
+        try:
+            self.request_timeout = float(os.getenv(
+                "OPENAQ_REQUEST_TIMEOUT_SECONDS", str(REQUEST_TIMEOUT_SECONDS)
+            ))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("OPENAQ_REQUEST_TIMEOUT_SECONDS must be numeric.") from exc
+        if not math.isfinite(self.request_timeout) or not 1 <= self.request_timeout <= MAX_ALLOWED_TIMEOUT_SECONDS:
+            raise ValueError(
+                f"OPENAQ_REQUEST_TIMEOUT_SECONDS must be between 1 and {MAX_ALLOWED_TIMEOUT_SECONDS}."
+            )
+
+        self.last_collection_stats = {
+            "failed_locations": 0, "failed_sensors": 0,
+            "locations_selected": 0, "sensors_selected": 0,
+        }
 
         # Each worker owns its requests.Session. This avoids sharing mutable
         # session state across threads while allowing bounded parallel I/O.
@@ -172,13 +195,13 @@ class OpenAQClient:
         last_server_status = None
         last_network_error = None
 
-        for attempt in range(MAX_RETRIES):
+        for attempt in range(self.max_retries):
 
             try:
                 response = self._get_session().get(
                     url,
                     params=params,
-                    timeout=REQUEST_TIMEOUT_SECONDS
+                    timeout=self.request_timeout
                 )
 
             except requests.RequestException as exc:
@@ -188,14 +211,14 @@ class OpenAQClient:
                 logger.warning(
                     "OpenAQ network error on attempt %s/%s: %s",
                     attempt + 1,
-                    MAX_RETRIES,
+                    self.max_retries,
                     exc
                 )
 
-                if attempt + 1 == MAX_RETRIES:
+                if attempt + 1 == self.max_retries:
                     break
 
-                time.sleep(min(2 ** attempt, 15))
+                time.sleep(min((2 ** attempt) * random.uniform(0.8, 1.2), 15))
                 continue
 
             status = response.status_code
@@ -209,7 +232,7 @@ class OpenAQClient:
             # RATE LIMIT
             if status == 429:
 
-                if attempt + 1 == MAX_RETRIES:
+                if attempt + 1 == self.max_retries:
                     raise OpenAQClientError(
                         "OpenAQ rate limit persisted after retries."
                     )
@@ -219,7 +242,7 @@ class OpenAQClient:
                 )
 
                 if delay is None:
-                    delay = min(2 ** attempt, 30)
+                    delay = min((2 ** attempt) * random.uniform(0.8, 1.2), 30)
 
                 logger.warning(
                     "OpenAQ rate limited. Retrying in %.1f seconds.",
@@ -230,7 +253,7 @@ class OpenAQClient:
                 continue
 
             # SERVER ERROR
-            if 500 <= status <= 599:
+            if status in (408, 425) or 500 <= status <= 599:
 
                 last_server_status = status
 
@@ -238,23 +261,23 @@ class OpenAQClient:
                     "OpenAQ server error HTTP %s. Attempt %s/%s.",
                     status,
                     attempt + 1,
-                    MAX_RETRIES
+                    self.max_retries
                 )
 
-                if attempt + 1 == MAX_RETRIES:
+                if attempt + 1 == self.max_retries:
                     break
 
-                time.sleep(min(2 ** attempt, 15))
+                time.sleep(min((2 ** attempt) * random.uniform(0.8, 1.2), 15))
                 continue
 
             # OTHER CLIENT ERRORS
             if 400 <= status <= 499:
 
-                detail = response.text[:300].strip()
-
+                # Do not echo the remote response body: providers can include
+                # request metadata that should not be copied into user-facing logs.
                 raise OpenAQClientError(
                     f"OpenAQ rejected request: HTTP {status}. "
-                    f"{detail}"
+                    "Check the request parameters and API access."
                 )
 
             # SUCCESS
@@ -276,12 +299,12 @@ class OpenAQClient:
         if last_server_status is not None:
             raise OpenAQServerError(
                 f"OpenAQ returned HTTP {last_server_status} "
-                f"after {MAX_RETRIES} attempts."
+                f"after {self.max_retries} attempts."
             )
 
         raise OpenAQNetworkError(
-            f"OpenAQ network failure after {MAX_RETRIES} attempts: "
-            f"{last_network_error}"
+            f"OpenAQ network failure after {self.max_retries} attempts. "
+            "Check network connectivity and retry."
         ) from last_network_error
 
     # --------------------------------------------------------
@@ -495,6 +518,12 @@ class OpenAQClient:
         )
 
         selected_locations = locations[:max_locations]
+        self.last_collection_stats = {
+            "failed_locations": 0,
+            "failed_sensors": 0,
+            "locations_selected": len(selected_locations),
+            "sensors_selected": 0,
+        }
         if len(locations) > max_locations:
             logger.warning(
                 "Location limit reached. Using %s of %s locations.",
@@ -598,6 +627,12 @@ class OpenAQClient:
                 })
 
         sensor_count = len(sensor_jobs)
+        self.last_collection_stats = {
+            "failed_locations": failed_locations,
+            "failed_sensors": failed_sensors,
+            "locations_selected": len(selected_locations),
+            "sensors_selected": sensor_count,
+        }
         logger.info(
             "OpenAQ collection finished. "
             "Measurements=%s, Sensors=%s, "
