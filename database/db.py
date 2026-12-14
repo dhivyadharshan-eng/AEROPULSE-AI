@@ -1,4 +1,4 @@
-```python
+
 """AEROPULSE AI - Central SQLite database operations."""
 
 import sqlite3
@@ -785,4 +785,4 @@ def load_openaq_observations():
             """,
             connection,
         )
-```
+
