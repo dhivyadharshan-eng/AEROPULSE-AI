@@ -190,3 +190,18 @@ separate. Forecasts are labelled as estimates and never represented as actual
 measurements.
 
 Run the full test suite with `pytest -q`. The Phase 8 implementation ZIP was validated with 16 passing tests.
+
+
+## Phase 9 — Performance and Production Readiness
+
+See `PHASE9_IMPLEMENTATION_NOTES.md` for the performance audit, bounded parallel OpenAQ collection, batch database inserts, shared caching, and lighter chart rendering. Configure `OPENAQ_MAX_WORKERS` from 1 to 8 (default 4); reduce it if OpenAQ rate limits are encountered.
+
+## Phase 9F — Render deployment and final verification
+
+A Render Blueprint is provided in `render.yaml`. It configures a single-instance
+Streamlit service, the `/_stcore/health` health check, bounded OpenAQ request settings,
+and a persistent disk for the SQLite database. See
+[`docs/RENDER_DEPLOYMENT.md`](docs/RENDER_DEPLOYMENT.md) before applying it to an
+existing service. In particular, back up existing SQLite data before changing disk
+mounts or `AEROPULSE_DB`. SQLite on a Render persistent disk is a single-instance
+setup; do not scale this service horizontally while it uses SQLite.
