@@ -5,6 +5,8 @@ import logging
 import math
 import os
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -127,13 +129,37 @@ class OpenAQClient:
             "OPENAQ_MAX_PAGES"
         )
 
-        self.session = requests.Session()
+        self.max_workers = positive_int(
+            os.getenv("OPENAQ_MAX_WORKERS", "4"),
+            "OPENAQ_MAX_WORKERS",
+            maximum=8,
+        )
 
-        self.session.headers.update({
+        # Each worker owns its requests.Session. This avoids sharing mutable
+        # session state across threads while allowing bounded parallel I/O.
+        self._thread_local = threading.local()
+        self._sessions = []
+        self._sessions_lock = threading.Lock()
+        self.session = self._new_session()
+        self._sessions.append(self.session)
+
+    def _new_session(self):
+        session = requests.Session()
+        session.headers.update({
             "X-API-Key": self.api_key,
             "Accept": "application/json",
-            "User-Agent": "AEROPULSE-AI/1.0"
+            "User-Agent": "AEROPULSE-AI/1.0",
         })
+        return session
+
+    def _get_session(self):
+        session = getattr(self._thread_local, "session", None)
+        if session is None:
+            session = self._new_session()
+            self._thread_local.session = session
+            with self._sessions_lock:
+                self._sessions.append(session)
+        return session
 
     # --------------------------------------------------------
     # HTTP REQUEST WITH RETRIES
@@ -149,7 +175,7 @@ class OpenAQClient:
         for attempt in range(MAX_RETRIES):
 
             try:
-                response = self.session.get(
+                response = self._get_session().get(
                     url,
                     params=params,
                     timeout=REQUEST_TIMEOUT_SECONDS
@@ -460,8 +486,6 @@ class OpenAQClient:
         )
 
         collected = []
-
-        sensor_count = 0
         failed_locations = 0
         failed_sensors = 0
 
@@ -471,122 +495,109 @@ class OpenAQClient:
         )
 
         selected_locations = locations[:max_locations]
-
         if len(locations) > max_locations:
             logger.warning(
                 "Location limit reached. Using %s of %s locations.",
                 max_locations,
-                len(locations)
+                len(locations),
             )
 
-        for location in selected_locations:
-
+        # Fetch sensor metadata concurrently, preserving location order.
+        def fetch_location_sensors(location):
             location_id = location.get("id")
-
             if not location_id:
-                continue
-
-            # Get sensors without aborting the whole collection
+                return location, []
             try:
-                sensors = self.get_location_sensors(
-                    location_id
-                )
-
+                return location, self.get_location_sensors(location_id)
             except OpenAQError:
-                failed_locations += 1
-
                 logger.exception(
                     "Failed to collect sensors for location %s.",
-                    location_id
+                    location_id,
                 )
+                return location, None
 
+        with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
+            location_results = list(
+                executor.map(fetch_location_sensors, selected_locations)
+            )
+
+        sensor_jobs = []
+        for location, sensors in location_results:
+            if sensors is None:
+                failed_locations += 1
+                continue
+            for sensor in sensors:
+                if len(sensor_jobs) >= max_sensors:
+                    break
+                if sensor.get("id"):
+                    sensor_jobs.append((location, sensor))
+
+        if len(sensor_jobs) >= max_sensors:
+            logger.warning("Maximum sensor limit reached: %s", max_sensors)
+
+        # Measurement requests are the dominant network cost. Fetch them with
+        # a small configurable worker pool; each thread has its own HTTP session.
+        def fetch_sensor_measurements(job):
+            location, sensor = job
+            sensor_id = sensor.get("id")
+            try:
+                measurements = self.get_measurements(sensor_id, days=days)
+                return location, sensor, measurements
+            except OpenAQError:
+                logger.exception(
+                    "Measurement collection failed for sensor %s.",
+                    sensor_id,
+                )
+                return location, sensor, None
+
+        with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
+            measurement_results = list(
+                executor.map(fetch_sensor_measurements, sensor_jobs)
+            )
+
+        for location, sensor, measurements in measurement_results:
+            if measurements is None:
+                failed_sensors += 1
                 continue
 
-            for sensor in sensors:
+            location_id = location.get("id")
+            sensor_id = sensor.get("id")
+            parameter = sensor.get("parameter") or {}
+            coordinates = location.get("coordinates") or {}
 
-                if sensor_count >= max_sensors:
-                    logger.warning(
-                        "Maximum sensor limit reached: %s",
-                        max_sensors
-                    )
-
-                    break
-
-                sensor_id = sensor.get("id")
-
-                if not sensor_id:
+            for measurement in measurements:
+                period = measurement.get("period") or {}
+                date_info = period.get("datetimeFrom") or {}
+                timestamp = (
+                    date_info.get("utc")
+                    or (measurement.get("datetime") or {}).get("utc")
+                )
+                if not timestamp:
                     continue
-
-                sensor_count += 1
-
-                parameter = sensor.get("parameter") or {}
 
                 try:
-                    measurements = self.get_measurements(
-                        sensor_id,
-                        days=days
-                    )
-
-                except OpenAQError:
-
-                    failed_sensors += 1
-
-                    logger.exception(
-                        "Measurement collection failed for sensor %s.",
-                        sensor_id
-                    )
-
+                    value = float(measurement.get("value"))
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(value):
                     continue
 
-                coordinates = location.get("coordinates") or {}
+                point = measurement.get("coordinates") or coordinates
+                collected.append({
+                    "location_id": location_id,
+                    "sensor_id": sensor_id,
+                    "station": location.get("name") or f"Station {location_id}",
+                    "city": location.get("locality"),
+                    "pollutant": parameter.get("name"),
+                    "timestamp": timestamp,
+                    "value": value,
+                    "unit": parameter.get("units"),
+                    "latitude": point.get("latitude"),
+                    "longitude": point.get("longitude"),
+                    "source": "OpenAQ API v3",
+                })
 
-                for measurement in measurements:
-
-                    period = measurement.get("period") or {}
-
-                    date_info = period.get("datetimeFrom") or {}
-
-                    timestamp = (
-                        date_info.get("utc")
-                        or (measurement.get("datetime") or {}).get("utc")
-                    )
-
-                    if not timestamp:
-                        continue
-
-                    try:
-                        value = float(
-                            measurement.get("value")
-                        )
-
-                    except (TypeError, ValueError):
-                        continue
-
-                    if not math.isfinite(value):
-                        continue
-
-                    point = (
-                        measurement.get("coordinates")
-                        or coordinates
-                    )
-
-                    collected.append({
-                        "location_id": location_id,
-                        "sensor_id": sensor_id,
-                        "station": (
-                            location.get("name")
-                            or f"Station {location_id}"
-                        ),
-                        "city": location.get("locality"),
-                        "pollutant": parameter.get("name"),
-                        "timestamp": timestamp,
-                        "value": value,
-                        "unit": parameter.get("units"),
-                        "latitude": point.get("latitude"),
-                        "longitude": point.get("longitude"),
-                        "source": "OpenAQ API v3"
-                    })
-
+        sensor_count = len(sensor_jobs)
         logger.info(
             "OpenAQ collection finished. "
             "Measurements=%s, Sensors=%s, "
@@ -604,6 +615,11 @@ class OpenAQClient:
     # --------------------------------------------------------
 
     def close(self):
-
-        if self.session:
-            self.session.close()
+        with self._sessions_lock:
+            sessions = list(self._sessions)
+            self._sessions.clear()
+        for session in sessions:
+            try:
+                session.close()
+            except Exception:
+                logger.debug("Unable to close an OpenAQ HTTP session.", exc_info=True)
