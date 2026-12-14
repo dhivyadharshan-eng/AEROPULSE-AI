@@ -24,3 +24,25 @@
 - Python compilation: 76 files compiled successfully.
 - ZIP integrity check: passed.
 - Live OpenAQ data and Render deployment verification remain to be performed after deployment.
+
+## Phase 10B — Advanced Pollution Pattern Analysis
+
+### Implemented
+
+- Added read-only temporal pattern analysis for real OpenAQ observations.
+- Produces station-level hourly, weekday/weekend, and daily mean profiles.
+- Supports configurable 7, 14, 30, and 90-day analysis windows.
+- Reports observation coverage, active days, concentration variability, overall peak hour, recurring daily peak hour, weekday/weekend differences, and descriptive daily trends.
+- Recurring peak-hour detection requires at least three observed hours per day and a repeated peak on at least 30% of eligible days.
+- Added interactive hourly, weekday, and daily trend charts.
+- Added station-level summary table and CSV export.
+- Analysis uses UTC and is anchored to the latest available observation.
+- Missing periods are not interpolated.
+- Historical uploads and simulated IoT readings remain separate.
+
+### Interpretation safeguards
+
+- Results are descriptive patterns, not forecasts or causal explanations.
+- Results are not official AQI classifications, regulatory findings, or health determinations.
+- Uneven sampling, missing observations, station siting, and UTC rather than local time can affect patterns.
+- No database schema changes or migrations were made.
