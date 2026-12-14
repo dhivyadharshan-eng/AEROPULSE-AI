@@ -4,6 +4,8 @@ import pandas as pd
 
 from datetime import datetime, timezone
 
+from modules.cache_utils import cache_data, clear_data_cache
+
 from database.db import (
     init_db,
     connect,
@@ -56,11 +58,15 @@ def save_observations(records):
     if not rows:
         return 0
 
-    return save_openaq_observations(
-        pd.DataFrame(rows)
-    )
+    inserted = save_openaq_observations(pd.DataFrame(rows))
+    if inserted:
+        # Clear page-level and shared caches together so newly committed
+        # observations appear immediately throughout the application.
+        clear_data_cache()
+    return inserted
 
 
+@cache_data(ttl=60, show_spinner=False)
 def load_observations():
 
     initialize_openaq_database()
