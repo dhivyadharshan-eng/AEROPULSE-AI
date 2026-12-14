@@ -137,3 +137,116 @@ st.warning(
     "stations before drawing conclusions."
 )
 st.caption("AEROPULSE AI | Phase 8A | Pollution Intelligence")
+
+# Phase 10A — coordinate-aware spatial intelligence.
+st.divider()
+st.header("Spatial Intelligence")
+st.caption(
+    "Compare each monitoring station with nearby stations using the same "
+    "pollutant and measurement unit. This is a relative spatial comparison, "
+    "not an official AQI or regulatory assessment."
+)
+
+from modules.spatial_intelligence import analyze_spatial_intelligence
+
+spatial_source = raw.copy()
+if spatial_source.empty:
+    st.info("Spatial intelligence requires real OpenAQ observations.")
+else:
+    spatial_pollutants = sorted(
+        spatial_source["pollutant"].dropna().astype(str).str.lower().unique()
+    )
+    spatial_default = spatial_pollutants.index(selected_pollutant) if selected_pollutant in spatial_pollutants else 0
+    spatial_pollutant = st.selectbox(
+        "Spatial pollutant", spatial_pollutants, index=spatial_default,
+        key="spatial_intelligence_pollutant",
+    )
+    spatial_units = sorted(
+        spatial_source.loc[
+            spatial_source["pollutant"].astype(str).str.lower() == spatial_pollutant,
+            "unit",
+        ].fillna("unit not reported").astype(str).unique()
+    ) if "unit" in spatial_source else ["unit not reported"]
+    spatial_unit = st.selectbox("Spatial measurement unit", spatial_units, key="spatial_intelligence_unit")
+    spatial_controls = st.columns(2)
+    spatial_radius = spatial_controls[0].slider(
+        "Nearby comparison radius (km)", min_value=1, max_value=100,
+        value=25, step=1, key="spatial_intelligence_radius",
+    )
+    spatial_window = spatial_controls[1].selectbox(
+        "Analysis window", [7, 14, 30], index=0,
+        format_func=lambda value: f"Last {value} days",
+        key="spatial_intelligence_window",
+    )
+    try:
+        spatial_result = analyze_spatial_intelligence(
+            spatial_source,
+            pollutant=spatial_pollutant,
+            unit=spatial_unit,
+            radius_km=float(spatial_radius),
+            window_days=int(spatial_window),
+        )
+        spatial_stations = spatial_result["stations"]
+        if spatial_stations.empty:
+            st.warning(spatial_result["message"])
+        else:
+            st.caption(
+                f"Reference observation: {spatial_result['as_of']:%Y-%m-%d %H:%M UTC} | "
+                f"Stations without valid coordinates excluded from this analysis: "
+                f"{spatial_result['excluded_without_coordinates']:,}"
+            )
+            sc1, sc2, sc3, sc4 = st.columns(4)
+            sc1.metric("Mapped stations", f"{len(spatial_stations):,}")
+            sc2.metric("Stations with nearby peers", f"{int((spatial_stations['nearby_station_count'] > 0).sum()):,}")
+            sc3.metric("Higher than nearby peers", f"{int((spatial_stations['spatial_status'] == 'Higher than nearby peers').sum()):,}")
+            sc4.metric("Analysis radius", f"{spatial_radius} km")
+
+            import plotly.express as px
+            mapped = spatial_stations.dropna(subset=["latitude", "longitude"]).copy()
+            if not mapped.empty:
+                map_figure = px.scatter_mapbox(
+                    mapped,
+                    lat="latitude", lon="longitude", color="mean_value",
+                    size="observations", hover_name="station",
+                    hover_data={
+                        "city": True, "mean_value": ":.2f", "unit": True,
+                        "nearby_station_count": True,
+                        "difference_from_peer_percent": ":.1f",
+                        "spatial_status": True, "latitude": False, "longitude": False,
+                    },
+                    color_continuous_scale="YlOrRd", zoom=3,
+                    title=f"{spatial_pollutant.upper()} station means — {spatial_window}-day window",
+                )
+                map_figure.update_layout(mapbox_style="open-street-map", margin={"r": 0, "t": 40, "l": 0, "b": 0})
+                render_plotly_chart(map_figure, use_container_width=True)
+
+            spatial_columns = [
+                "station", "city", "mean_value", "unit", "observations",
+                "active_days", "nearby_station_count", "nearest_peer_km",
+                "nearby_peer_mean", "difference_from_peer_percent",
+                "peer_percentile", "spatial_status", "latest_observation",
+            ]
+            display_dataframe(
+                spatial_stations[spatial_columns],
+                use_container_width=True, hide_index=True,
+            )
+            st.download_button(
+                "Download spatial intelligence CSV",
+                data=spatial_stations.to_csv(index=False).encode("utf-8"),
+                file_name=f"aeropulse_{spatial_pollutant}_spatial_intelligence.csv",
+                mime="text/csv",
+                key="download_spatial_intelligence",
+            )
+    except Exception as spatial_error:
+        st.error(f"Spatial intelligence could not be generated: {spatial_error}")
+
+with st.expander("Spatial analysis methodology and limitations"):
+    st.markdown(
+        "- Station values are averaged over the selected window, anchored to the latest available observation.\n"
+        "- Nearby peers are defined by the selected great-circle distance radius.\n"
+        "- Comparisons are made only for the same pollutant and measurement unit.\n"
+        "- A station is labelled higher/lower when its mean differs from the nearby-peer mean by at least 20%.\n"
+        "- Missing or invalid coordinates exclude a record from spatial analysis only; stored observations are unchanged.\n"
+        "- Sparse monitoring coverage, different sensor siting, and non-synchronous observations can affect comparisons.\n"
+        "- A spatial difference does not identify an emission source or establish a health or regulatory conclusion."
+    )
