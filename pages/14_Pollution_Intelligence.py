@@ -891,3 +891,378 @@ with st.expander(
         "health effects.\n"
         "- Missing observations are not filled or interpolated."
     )
+
+# ============================================================
+# PHASE 10E — INTELLIGENT ACTION RECOMMENDATIONS
+# ============================================================
+
+st.divider()
+st.header("Intelligent Action Recommendations")
+
+st.caption(
+    "Convert spatial, recurring-pattern, forecast, and environmental-impact "
+    "findings into prioritized actions with traceable supporting evidence."
+)
+
+st.info(
+    "Recommendations are decision-support suggestions only. They do not "
+    "automatically trigger actions, establish emission sources, or represent "
+    "official regulatory or health instructions. Real OpenAQ observations "
+    "are used; historical uploads and simulated IoT readings are excluded."
+)
+
+from modules.intelligent_recommendations import (
+    build_intelligent_recommendations,
+)
+from modules.spatial_intelligence import analyze_spatial_intelligence
+from modules.pollution_patterns import analyze_pollution_patterns
+from modules.environmental_impact import assess_environmental_impact
+
+phase10e_pollutants = sorted(
+    raw["pollutant"].dropna().astype(str).str.strip().str.lower().unique()
+) if not raw.empty and "pollutant" in raw.columns else []
+
+if not phase10e_pollutants:
+    st.warning(
+        "Intelligent recommendations require real OpenAQ observations "
+        "with pollutant labels."
+    )
+else:
+    phase10e_controls = st.columns(3)
+
+    phase10e_default_pollutant = (
+        phase10e_pollutants.index(selected_pollutant)
+        if selected_pollutant in phase10e_pollutants
+        else 0
+    )
+
+    phase10e_pollutant = phase10e_controls[0].selectbox(
+        "Recommendation pollutant",
+        phase10e_pollutants,
+        index=phase10e_default_pollutant,
+        key="phase10e_pollutant",
+    )
+
+    phase10e_unit_values = sorted(
+        raw.loc[
+            raw["pollutant"].astype(str).str.strip().str.lower()
+            == phase10e_pollutant,
+            "unit",
+        ].dropna().astype(str).unique()
+    ) if "unit" in raw.columns else []
+
+    if not phase10e_unit_values:
+        st.warning(
+            "No measurement unit is available for the selected pollutant."
+        )
+    else:
+        phase10e_unit = phase10e_controls[1].selectbox(
+            "Recommendation measurement unit",
+            phase10e_unit_values,
+            key="phase10e_unit",
+        )
+
+        phase10e_window = phase10e_controls[2].selectbox(
+            "Analysis window",
+            [7, 14, 30],
+            index=2,
+            format_func=lambda value: f"Last {value} days",
+            key="phase10e_window",
+        )
+
+        phase10e_values = pd.to_numeric(
+            raw.loc[
+                (
+                    raw["pollutant"].astype(str).str.strip().str.lower()
+                    == phase10e_pollutant
+                )
+                & (raw["unit"].astype(str) == phase10e_unit),
+                "value",
+            ],
+            errors="coerce",
+        )
+        phase10e_values = phase10e_values[
+            phase10e_values.notna()
+            & phase10e_values.map(lambda value: float("-inf") < value < float("inf"))
+            & (phase10e_values >= 0)
+        ]
+
+        if phase10e_values.empty:
+            st.warning(
+                "There are no valid non-negative measurements for this "
+                "pollutant and unit."
+            )
+        else:
+            phase10e_threshold = float(
+                phase10e_values.quantile(0.75)
+            )
+
+            st.caption(
+                f"Environmental screening threshold: "
+                f"{phase10e_threshold:.2f} {phase10e_unit} "
+                "(75th percentile of selected observations; data-derived, "
+                "not an official regulatory limit)."
+            )
+
+            if st.button(
+                "Generate intelligent recommendations",
+                type="primary",
+                key="phase10e_generate",
+            ):
+                try:
+                    with st.spinner(
+                        "Evaluating spatial, pattern, forecast, and "
+                        "environmental-impact findings..."
+                    ):
+                        phase10e_spatial = analyze_spatial_intelligence(
+                            raw,
+                            pollutant=phase10e_pollutant,
+                            unit=phase10e_unit,
+                            radius_km=25.0,
+                            window_days=int(phase10e_window),
+                        )
+
+                        phase10e_patterns = analyze_pollution_patterns(
+                            raw,
+                            pollutant=phase10e_pollutant,
+                            window_days=int(phase10e_window),
+                            minimum_observations=24,
+                        )
+
+                        phase10e_impact = assess_environmental_impact(
+                            raw,
+                            pollutant=phase10e_pollutant,
+                            unit=phase10e_unit,
+                            threshold=phase10e_threshold,
+                            window_days=int(phase10e_window),
+                            minimum_observations=3,
+                        )
+
+                        # Use the existing Phase 8B forecast if one is
+                        # available for the currently selected sensor.
+                        phase10e_forecast_insights = None
+                        phase10e_forecast_state = st.session_state.get(
+                            "phase8b_result"
+                        )
+                        phase10e_forecast_sensor = st.session_state.get(
+                            "phase8b_result_sensor"
+                        )
+
+                        if (
+                            isinstance(phase10e_forecast_state, dict)
+                            and phase10e_forecast_sensor is not None
+                        ):
+                            phase10e_forecast_table = (
+                                phase10e_forecast_state.get(
+                                    "forecasts", pd.DataFrame()
+                                )
+                            )
+                            phase10e_evaluation_table = (
+                                phase10e_forecast_state.get(
+                                    "evaluation", pd.DataFrame()
+                                )
+                            )
+
+                            if (
+                                isinstance(phase10e_forecast_table, pd.DataFrame)
+                                and not phase10e_forecast_table.empty
+                            ):
+                                from modules.openaq_preparation import (
+                                    prepare_openaq_observations,
+                                )
+                                from modules.forecast_insights import (
+                                    build_forecast_insights,
+                                )
+
+                                phase10e_prepared = (
+                                    prepare_openaq_observations(raw)
+                                )
+                                phase10e_sensor_observations = (
+                                    phase10e_prepared[
+                                        phase10e_prepared["sensor_id"]
+                                        == phase10e_forecast_sensor
+                                    ].copy()
+                                )
+
+                                if not phase10e_sensor_observations.empty:
+                                    phase10e_forecast_insights = (
+                                        build_forecast_insights(
+                                            phase10e_forecast_table,
+                                            phase10e_evaluation_table,
+                                            phase10e_sensor_observations,
+                                        )
+                                    )
+
+                        phase10e_result = (
+                            build_intelligent_recommendations(
+                                spatial=phase10e_spatial,
+                                patterns=phase10e_patterns,
+                                forecasts=phase10e_forecast_insights,
+                                impact=phase10e_impact,
+                            )
+                        )
+
+                    st.session_state["phase10e_recommendation_result"] = (
+                        phase10e_result
+                    )
+                    st.session_state["phase10e_recommendation_selection"] = (
+                        phase10e_pollutant,
+                        phase10e_unit,
+                        int(phase10e_window),
+                    )
+                    st.success(
+                        "Intelligent recommendation analysis completed."
+                    )
+
+                except Exception as phase10e_error:
+                    st.session_state.pop(
+                        "phase10e_recommendation_result",
+                        None,
+                    )
+                    st.session_state.pop(
+                        "phase10e_recommendation_selection",
+                        None,
+                    )
+                    st.error(
+                        "Intelligent recommendations could not be generated: "
+                        f"{phase10e_error}"
+                    )
+
+            phase10e_saved_result = st.session_state.get(
+                "phase10e_recommendation_result"
+            )
+            phase10e_saved_selection = st.session_state.get(
+                "phase10e_recommendation_selection"
+            )
+            phase10e_current_selection = (
+                phase10e_pollutant,
+                phase10e_unit,
+                int(phase10e_window),
+            )
+
+            if (
+                phase10e_saved_result is not None
+                and phase10e_saved_selection == phase10e_current_selection
+            ):
+                phase10e_recommendations = phase10e_saved_result[
+                    "recommendations"
+                ]
+
+                st.caption(phase10e_saved_result["message"])
+
+                rc1, rc2, rc3, rc4 = st.columns(4)
+                rc1.metric(
+                    "Total recommendations",
+                    phase10e_saved_result["total"],
+                )
+                rc2.metric(
+                    "High priority",
+                    phase10e_saved_result["high"],
+                )
+                rc3.metric(
+                    "Medium priority",
+                    phase10e_saved_result["medium"],
+                )
+                rc4.metric(
+                    "Low priority",
+                    phase10e_saved_result["low"],
+                )
+
+                if phase10e_recommendations.empty:
+                    st.success(
+                        "No recommendation triggers were identified "
+                        "from the available analysis results."
+                    )
+                else:
+                    st.subheader("Prioritized actions")
+
+                    priority_filter = st.multiselect(
+                        "Show priority levels",
+                        ["High", "Medium", "Low"],
+                        default=["High", "Medium", "Low"],
+                        key="phase10e_priority_filter",
+                    )
+
+                    phase10e_visible = phase10e_recommendations[
+                        phase10e_recommendations["priority"].isin(
+                            priority_filter
+                        )
+                    ].copy()
+
+                    display_dataframe(
+                        phase10e_visible,
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+
+                    st.download_button(
+                        "Download action recommendations CSV",
+                        data=phase10e_recommendations.to_csv(
+                            index=False
+                        ).encode("utf-8"),
+                        file_name=(
+                            "aeropulse_intelligent_action_recommendations.csv"
+                        ),
+                        mime="text/csv",
+                        key="phase10e_download",
+                    )
+
+                    st.subheader("Recommendation evidence")
+
+                    for index, recommendation in (
+                        phase10e_visible.iterrows()
+                    ):
+                        with st.expander(
+                            f"{recommendation['priority']} priority — "
+                            f"{recommendation['category']} — "
+                            f"{recommendation['station']}"
+                        ):
+                            st.markdown(
+                                "**Recommended action**\n\n"
+                                + recommendation["recommended_action"]
+                            )
+                            st.markdown(
+                                "**Why this action is suggested**\n\n"
+                                + recommendation["reason"]
+                            )
+                            st.markdown(
+                                "**Supporting evidence**\n\n"
+                                + recommendation["supporting_evidence"]
+                            )
+                            st.caption(
+                                "Evidence source: "
+                                + recommendation["source_phase"]
+                            )
+
+                with st.expander(
+                    "Recommendation methodology and limitations"
+                ):
+                    st.markdown(
+                        "- Recommendations are deterministic rules based "
+                        "on the outputs of Phases 10A–10D.\n"
+                        "- High, Medium, and Low are operational review "
+                        "priorities, not official risk levels.\n"
+                        "- Spatial findings compare stations using the "
+                        "same pollutant and unit.\n"
+                        "- Pattern findings are descriptive and do not "
+                        "establish causation.\n"
+                        "- Forecast suggestions are conditional on the "
+                        "available Phase 8B forecast and its historical "
+                        "evaluation; no forecast is invented when one "
+                        "is unavailable.\n"
+                        "- Environmental exceedances refer only to "
+                        "recorded observations above the selected "
+                        "data-derived threshold.\n"
+                        "- Missing or sparse evidence should lead to "
+                        "additional monitoring, not stronger conclusions.\n"
+                        "- No measurements are modified and no external "
+                        "action is automatically performed."
+                    )
+            elif phase10e_saved_result is not None:
+                st.info(
+                    "The selected pollutant, unit, or analysis window "
+                    "has changed. Generate recommendations again to "
+                    "refresh the results."
+                )
+
+st.caption("AEROPULSE AI  | Intelligent Action Recommendations")
