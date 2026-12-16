@@ -400,16 +400,19 @@ if missing_columns:
     st.stop()
 
 
+
 # --------------------------------------------------
 # PHASE 8B — MULTI-DAY DAILY FORECASTING
 # --------------------------------------------------
 
 st.divider()
 st.header("Phase 8B — Multi-day PM2.5 Forecast")
+
 st.caption(
     "Daily station-level estimates with chronological holdout evaluation "
     "and empirical error ranges."
 )
+
 st.info(
     "This model uses real OpenAQ PM2.5 observations only. Forecasts are "
     "experimental estimates, not official air-quality forecasts. Weather "
@@ -417,75 +420,184 @@ st.info(
     "in this workflow, so they are not used."
 )
 
-pm25_data = prepared[prepared["pollutant"].eq("pm25")].copy()
-if pm25_data.empty:
-    st.warning("No PM2.5 observations are available for multi-day forecasting.")
-else:
-    forecast_horizon = st.slider("Forecast horizon (days)", 1, 14, 7, key="phase8b_horizon")
-    sensor_options = sorted(pm25_data["sensor_id"].dropna().unique().tolist())
-    selected_sensor = st.selectbox(
-        "Monitoring sensor",
-        sensor_options,
-        format_func=lambda value: str(value),
-        key="phase8b_sensor",
-    )
-    forecast_input = pm25_data[pm25_data["sensor_id"] == selected_sensor].copy()
-    if st.button("Generate multi-day PM2.5 forecast", type="primary", key="phase8b_run"):
-        try:
-            with st.spinner("Evaluating historical performance and forecasting future daily levels..."):
-                phase8b_result = forecast_station(forecast_input, horizon=forecast_horizon)
-            st.session_state["phase8b_result"] = phase8b_result
-            st.session_state["phase8b_sensor"] = selected_sensor
-        except Exception as exc:
-            st.session_state.pop("phase8b_result", None)
-            st.error(f"Multi-day forecasting failed: {exc}")
+pm25_data = prepared[
+    prepared["pollutant"].eq("pm25")
+].copy()
 
-    phase8b_result = st.session_state.get("phase8b_result")
-    if phase8b_result is not None and st.session_state.get("phase8b_sensor") == selected_sensor:
-        st.caption(phase8b_result["message"])
-        forecast_table = phase8b_result["forecasts"]
-        evaluation_table = phase8b_result["evaluation"]
-        validation_table = phase8b_result["validation"]
-        if forecast_table.empty:
-            st.warning("Insufficient continuous daily history for this sensor. At least 45 usable supervised days are required.")
-        else:
-            latest_metrics = evaluation_table.iloc[0]
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Holdout MAE", f"{latest_metrics['MAE']:.2f} {latest_metrics['unit']}")
-            m2.metric("Holdout RMSE", f"{latest_metrics['RMSE']:.2f} {latest_metrics['unit']}")
-            m3.metric("Beats persistence baseline", "Yes" if latest_metrics["beats_persistence"] else "No")
-            display_dataframe(evaluation_table, use_container_width=True, hide_index=True)
-            if not validation_table.empty:
-                validation_chart = validation_table.melt(
-                    id_vars=["date"], value_vars=["actual", "predicted"],
-                    var_name="series", value_name="PM2.5",
+if pm25_data.empty:
+    st.warning(
+        "No PM2.5 observations are available for multi-day forecasting."
+    )
+
+else:
+    forecast_horizon = st.slider(
+        "Forecast horizon (days)",
+        min_value=1,
+        max_value=14,
+        value=7,
+        key="phase8b_horizon",
+    )
+
+    sensor_options = sorted(
+        pm25_data["sensor_id"].dropna().unique().tolist()
+    )
+
+    if not sensor_options:
+        st.warning("No monitoring sensors are available.")
+
+    else:
+        selected_sensor = st.selectbox(
+            "Monitoring sensor",
+            sensor_options,
+            format_func=lambda value: str(value),
+            key="phase8b_sensor",
+        )
+
+        forecast_input = pm25_data[
+            pm25_data["sensor_id"] == selected_sensor
+        ].copy()
+
+        if st.button(
+            "Generate multi-day PM2.5 forecast",
+            type="primary",
+            key="phase8b_run",
+        ):
+            try:
+                with st.spinner(
+                    "Evaluating historical performance and forecasting "
+                    "future daily levels..."
+                ):
+                    phase8b_result = forecast_station(
+                        forecast_input,
+                        horizon=forecast_horizon,
+                    )
+
+                # Store the result separately from the widget key.
+                st.session_state["phase8b_result"] = phase8b_result
+                st.session_state["phase8b_result_sensor"] = selected_sensor
+
+            except Exception as exc:
+                st.session_state.pop("phase8b_result", None)
+                st.session_state.pop("phase8b_result_sensor", None)
+
+                st.error(
+                    f"Multi-day forecasting failed: {exc}"
                 )
-                fig_validation = px.line(
-                    validation_chart, x="date", y="PM2.5", color="series",
-                    title="Chronological holdout: actual vs predicted",
+
+        phase8b_result = st.session_state.get("phase8b_result")
+        result_sensor = st.session_state.get("phase8b_result_sensor")
+
+        # Display results only for the currently selected sensor.
+        if (
+            phase8b_result is not None
+            and result_sensor == selected_sensor
+        ):
+            st.caption(phase8b_result["message"])
+
+            forecast_table = phase8b_result["forecasts"]
+            evaluation_table = phase8b_result["evaluation"]
+            validation_table = phase8b_result["validation"]
+
+            if forecast_table.empty:
+                st.warning(
+                    "Insufficient continuous daily history for this sensor. "
+                    "At least 45 usable supervised days are required."
                 )
-                render_plotly_chart(fig_validation, use_container_width=True)
-            fig_forecast = px.line(
-                forecast_table, x="forecast_date", y="predicted_value",
-                markers=True, title="Future daily PM2.5 estimate",
-            )
-            fig_forecast.add_scatter(
-                x=forecast_table["forecast_date"], y=forecast_table["upper_90"],
-                mode="lines", line={"width": 0}, showlegend=False, name="Upper range",
-            )
-            fig_forecast.add_scatter(
-                x=forecast_table["forecast_date"], y=forecast_table["lower_90"],
-                mode="lines", fill="tonexty", line={"width": 0},
-                name="Empirical 90% error range",
-            )
-            render_plotly_chart(fig_forecast, use_container_width=True)
-            display_dataframe(forecast_table, use_container_width=True, hide_index=True)
-            st.download_button(
-                "Download multi-day forecast CSV",
-                forecast_table.to_csv(index=False).encode("utf-8"),
-                file_name="aeropulse_pm25_multiday_forecast.csv",
-                mime="text/csv",
-            )
+
+            else:
+                latest_metrics = evaluation_table.iloc[0]
+
+                m1, m2, m3 = st.columns(3)
+
+                m1.metric(
+                    "Holdout MAE",
+                    f"{latest_metrics['MAE']:.2f} "
+                    f"{latest_metrics['unit']}",
+                )
+
+                m2.metric(
+                    "Holdout RMSE",
+                    f"{latest_metrics['RMSE']:.2f} "
+                    f"{latest_metrics['unit']}",
+                )
+
+                m3.metric(
+                    "Beats persistence baseline",
+                    "Yes" if latest_metrics["beats_persistence"] else "No",
+                )
+
+                display_dataframe(
+                    evaluation_table,
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+                if not validation_table.empty:
+                    validation_chart = validation_table.melt(
+                        id_vars=["date"],
+                        value_vars=["actual", "predicted"],
+                        var_name="series",
+                        value_name="PM2.5",
+                    )
+
+                    fig_validation = px.line(
+                        validation_chart,
+                        x="date",
+                        y="PM2.5",
+                        color="series",
+                        title="Chronological holdout: actual vs predicted",
+                    )
+
+                    render_plotly_chart(
+                        fig_validation,
+                        use_container_width=True,
+                    )
+
+                fig_forecast = px.line(
+                    forecast_table,
+                    x="forecast_date",
+                    y="predicted_value",
+                    markers=True,
+                    title="Future daily PM2.5 estimate",
+                )
+
+                fig_forecast.add_scatter(
+                    x=forecast_table["forecast_date"],
+                    y=forecast_table["upper_90"],
+                    mode="lines",
+                    line={"width": 0},
+                    showlegend=False,
+                    name="Upper range",
+                )
+
+                fig_forecast.add_scatter(
+                    x=forecast_table["forecast_date"],
+                    y=forecast_table["lower_90"],
+                    mode="lines",
+                    fill="tonexty",
+                    line={"width": 0},
+                    name="Empirical 90% error range",
+                )
+
+                render_plotly_chart(
+                    fig_forecast,
+                    use_container_width=True,
+                )
+
+                display_dataframe(
+                    forecast_table,
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+                st.download_button(
+                    "Download multi-day forecast CSV",
+                    forecast_table.to_csv(index=False).encode("utf-8"),
+                    file_name="aeropulse_pm25_multiday_forecast.csv",
+                    mime="text/csv",
+                    key="phase8b_download",
+                )
+
 
 available = prepared[
     prepared["pollutant"].isin(
@@ -802,7 +914,7 @@ st.info(
 from modules.forecast_insights import build_forecast_insights
 
 phase10c_result = st.session_state.get("phase8b_result")
-phase10c_sensor = st.session_state.get("phase8b_sensor")
+phase10c_sensor = st.session_state.get("phase8b_result_sensor")
 
 if phase10c_result is None:
     st.info(
