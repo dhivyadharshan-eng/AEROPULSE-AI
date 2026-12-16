@@ -2,6 +2,7 @@
 
 import plotly.express as px
 import streamlit as st
+import pandas as pd
 
 from modules.openaq_preparation import load_raw_openaq
 from modules.pollution_intelligence import analyze_pollution_intelligence
@@ -540,4 +541,353 @@ with st.expander(
         "uneven sampling can affect profiles.\n"
         "- A pattern does not identify an emission source or "
         "establish a health or regulatory conclusion."
+    )
+
+# ============================================================
+# PHASE 10D — ENVIRONMENTAL IMPACT ASSESSMENT
+# ============================================================
+
+st.divider()
+st.header("Environmental Impact Assessment")
+
+st.caption(
+    "Assess observed pollution levels, recorded threshold exceedances, "
+    "station comparisons, and data coverage using real OpenAQ measurements."
+)
+
+st.info(
+    "This is a descriptive environmental screening tool. Thresholds are "
+    "user-configured reference values, not automatically verified regulatory "
+    "limits. Exceedance percentages describe recorded observations only; "
+    "they do not estimate continuous exposure, personal exposure, or health risk."
+)
+
+from modules.environmental_impact import assess_environmental_impact
+
+
+if raw.empty:
+    st.info(
+        "Environmental impact assessment requires real OpenAQ observations."
+    )
+
+else:
+    impact_source = raw.copy()
+
+    impact_pollutants = sorted(
+        impact_source["pollutant"]
+        .dropna()
+        .astype(str)
+        .str.strip()
+        .str.lower()
+        .unique()
+    )
+
+    if not impact_pollutants:
+        st.warning("No pollutant labels are available for assessment.")
+
+    else:
+        impact_default = (
+            impact_pollutants.index(selected_pollutant)
+            if selected_pollutant in impact_pollutants
+            else 0
+        )
+
+        impact_pollutant = st.selectbox(
+            "Assessment pollutant",
+            impact_pollutants,
+            index=impact_default,
+            key="phase10d_pollutant",
+        )
+
+        impact_pollutant_rows = impact_source[
+            impact_source["pollutant"]
+            .astype(str)
+            .str.strip()
+            .str.lower()
+            .eq(impact_pollutant)
+        ].copy()
+
+        impact_units = sorted(
+            impact_pollutant_rows["unit"]
+            .dropna()
+            .astype(str)
+            .str.strip()
+            .unique()
+        )
+
+        if not impact_units:
+            st.warning(
+                "No measurement units are reported for this pollutant."
+            )
+
+        else:
+            impact_unit = st.selectbox(
+                "Measurement unit",
+                impact_units,
+                key="phase10d_unit",
+            )
+
+            impact_unit_values = pd.to_numeric(
+                impact_pollutant_rows.loc[
+                    impact_pollutant_rows["unit"]
+                    .astype(str)
+                    .str.strip()
+                    .eq(impact_unit),
+                    "value",
+                ],
+                errors="coerce",
+            )
+
+            impact_unit_values = impact_unit_values[
+                impact_unit_values.notna()
+                & (impact_unit_values >= 0)
+            ]
+
+            if impact_unit_values.empty:
+                st.warning(
+                    "No valid numeric measurements are available for this "
+                    "pollutant and unit."
+                )
+
+            else:
+                # The default is a data-derived reference, not a health limit.
+                default_threshold = float(
+                    impact_unit_values.quantile(0.75)
+                )
+
+                if default_threshold <= 0:
+                    default_threshold = max(
+                        float(impact_unit_values.max()), 1.0
+                    )
+
+                threshold_max = max(
+                    float(impact_unit_values.max()) * 10,
+                    default_threshold * 2,
+                    1.0,
+                )
+
+                impact_controls = st.columns(3)
+
+                with impact_controls[0]:
+                    impact_window = st.selectbox(
+                        "Assessment window",
+                        [7, 14, 30, 60, 90],
+                        index=2,
+                        format_func=lambda value: f"Last {value} days",
+                        key="phase10d_window",
+                    )
+
+                with impact_controls[1]:
+                    impact_threshold = st.number_input(
+                        f"Screening threshold ({impact_unit})",
+                        min_value=0.000001,
+                        max_value=threshold_max,
+                        value=min(default_threshold, threshold_max),
+                        key="phase10d_threshold",
+                        help=(
+                            "The initial value is the 75th percentile of "
+                            "available measurements for this pollutant and "
+                            "unit. Change it to your chosen screening "
+                            "reference. It is not an official standard."
+                        ),
+                    )
+
+                with impact_controls[2]:
+                    impact_minimum = st.number_input(
+                        "Minimum observations per station",
+                        min_value=1,
+                        max_value=10000,
+                        value=3,
+                        step=1,
+                        key="phase10d_minimum",
+                    )
+
+                try:
+                    impact_result = assess_environmental_impact(
+                        impact_source,
+                        pollutant=impact_pollutant,
+                        unit=impact_unit,
+                        threshold=float(impact_threshold),
+                        window_days=int(impact_window),
+                        minimum_observations=int(impact_minimum),
+                    )
+
+                    impact_stations = impact_result["stations"]
+                    impact_summary = impact_result["summary"]
+
+                    if impact_stations.empty:
+                        st.warning(impact_result["message"])
+
+                    else:
+                        st.caption(
+                            f"{impact_result['message']} "
+                            f"Reference observation: "
+                            f"{impact_result['as_of']:%Y-%m-%d %H:%M UTC}. "
+                            f"Window: {impact_window} days."
+                        )
+
+                        ic1, ic2, ic3, ic4 = st.columns(4)
+
+                        ic1.metric(
+                            "Stations assessed",
+                            f"{impact_summary['stations_assessed']:,}",
+                        )
+
+                        ic2.metric(
+                            "Valid observations",
+                            f"{impact_summary['observations']:,}",
+                        )
+
+                        ic3.metric(
+                            "Mean concentration",
+                            f"{impact_summary['mean_concentration']:.2f} "
+                            f"{impact_unit}",
+                        )
+
+                        ic4.metric(
+                            "Recorded exceedances",
+                            f"{impact_summary['exceedance_percent']:.1f}%",
+                        )
+
+                        st.subheader("Recorded exceedance assessment")
+
+                        st.write(
+                            f"**Selected screening threshold:** "
+                            f"{impact_threshold:g} {impact_unit}"
+                        )
+
+                        st.write(
+                            f"**Observations above threshold:** "
+                            f"{impact_summary['exceedance_observations']:,} "
+                            f"of {impact_summary['observations']:,}"
+                        )
+
+                        st.write(
+                            f"**Stations with at least one recorded "
+                            f"exceedance:** "
+                            f"{impact_summary['stations_with_exceedances']:,}"
+                        )
+
+                        chart_data = impact_stations.sort_values(
+                            "exceedance_percent",
+                            ascending=False,
+                        )
+
+                        impact_figure = px.bar(
+                            chart_data,
+                            x="station",
+                            y="exceedance_percent",
+                            color="screening_status",
+                            hover_data=[
+                                "observations",
+                                "exceedance_observations",
+                                "exceedance_days",
+                                "mean_concentration",
+                                "maximum_concentration",
+                                "observation_coverage_percent",
+                            ],
+                            title=(
+                                f"{impact_pollutant.upper()} recorded "
+                                "exceedance percentage by station"
+                            ),
+                            labels={
+                                "station": "Monitoring station",
+                                "exceedance_percent": (
+                                    "Recorded observations above threshold (%)"
+                                ),
+                                "screening_status": "Screening status",
+                            },
+                        )
+
+                        impact_figure.update_layout(
+                            xaxis_tickangle=-30,
+                            yaxis_range=[0, 100],
+                        )
+
+                        render_plotly_chart(
+                            impact_figure,
+                            use_container_width=True,
+                        )
+
+                        st.subheader("Station-level environmental indicators")
+
+                        impact_columns = [
+                            "station",
+                            "city",
+                            "pollutant",
+                            "unit",
+                            "observations",
+                            "observed_days",
+                            "observation_coverage_percent",
+                            "mean_concentration",
+                            "median_concentration",
+                            "maximum_concentration",
+                            "p95_concentration",
+                            "exceedance_observations",
+                            "exceedance_days",
+                            "exceedance_percent",
+                            "screening_status",
+                            "latest_observation",
+                            "data_age_days",
+                            "assessment_note",
+                        ]
+
+                        impact_columns = [
+                            column
+                            for column in impact_columns
+                            if column in impact_stations.columns
+                        ]
+
+                        display_dataframe(
+                            impact_stations[impact_columns],
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+
+                        st.download_button(
+                            "Download environmental assessment CSV",
+                            data=impact_stations.to_csv(
+                                index=False
+                            ).encode("utf-8"),
+                            file_name=(
+                                f"aeropulse_{impact_pollutant}_"
+                                "environmental_impact_assessment.csv"
+                            ),
+                            mime="text/csv",
+                            key="phase10d_download",
+                        )
+
+                except Exception as impact_error:
+                    st.error(
+                        "Environmental impact assessment failed: "
+                        f"{impact_error}"
+                    )
+
+
+with st.expander(
+    "Environmental impact assessment methodology and limitations"
+):
+    st.markdown(
+        "- The analysis uses real OpenAQ observations only.\n"
+        "- Pollutants and measurement units are analysed separately; "
+        "values from different units are never combined.\n"
+        "- The analysis window is anchored to the latest valid observation "
+        "for the selected pollutant and unit.\n"
+        "- The initial threshold is the 75th percentile of available "
+        "measurements. It is a data-derived screening reference, not an "
+        "official regulatory or health threshold.\n"
+        "- Exceedance percentage is the proportion of recorded observations "
+        "strictly above the selected threshold.\n"
+        "- Exceedance days count calendar days with at least one recorded "
+        "value above the threshold. They do not represent continuous "
+        "exposure duration.\n"
+        "- Observation coverage is the percentage of days with at least "
+        "one valid observation in the selected window. It is not a guarantee "
+        "of complete or uniform sampling.\n"
+        "- A station with sparse observations may not be comparable to a "
+        "station with frequent observations.\n"
+        "- This analysis does not identify emission sources, establish "
+        "regulatory violations, estimate personal exposure, or diagnose "
+        "health effects.\n"
+        "- Missing observations are not filled or interpolated."
     )
