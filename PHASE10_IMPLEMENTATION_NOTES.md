@@ -69,3 +69,33 @@
 - Forecasts remain experimental and are not official AQI forecasts, regulatory determinations, or health advice.
 - Only the real OpenAQ observations supplied to the existing forecasting workflow are used.
 - No database schema changes or migrations were made.
+
+## Phase 10E — Intelligent Action Recommendations
+
+### Implemented
+
+- Added deterministic, explainable action recommendations.
+- Integrated Phase 10A spatial hotspot findings.
+- Integrated Phase 10B recurring pollution patterns.
+- Integrated Phase 10C forecast insights when a valid Phase 8B forecast exists.
+- Integrated Phase 10D recorded threshold-exceedance findings.
+- Added High, Medium, and Low operational priorities.
+- Each recommendation includes its source phase, reason, and supporting evidence.
+- Added priority filtering and CSV export.
+- Recommendations are read-only and do not trigger external actions.
+- Real OpenAQ observations remain separate from historical uploads and simulated IoT readings.
+- No database schema changes or new primary sidebar sections.
+
+### Limitations
+
+- Priorities are operational review categories, not official risk classifications.
+- Forecast recommendations are conditional on an available forecast.
+- Data-derived thresholds are screening values, not official regulatory limits.
+- Recommendations do not establish causation, health effects, or regulatory violations.
+
+### Files
+
+- `modules/intelligent_recommendations.py` — created
+- `tests/test_intelligent_recommendations.py` — created
+- `pages/14_Pollution_Intelligence.py` — modified
+- `PHASE10_IMPLEMENTATION_NOTES.md` — modified
