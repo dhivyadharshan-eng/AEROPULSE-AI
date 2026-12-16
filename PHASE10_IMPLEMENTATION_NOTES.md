@@ -46,3 +46,26 @@
 - Results are not official AQI classifications, regulatory findings, or health determinations.
 - Uneven sampling, missing observations, station siting, and UTC rather than local time can affect patterns.
 - No database schema changes or migrations were made.
+
+## Phase 10C — Advanced Forecast Insights
+
+### Implemented
+
+- Added explainable insights for existing Phase 8B multi-day forecasts.
+- Compares forecasts against recent observed daily means.
+- Compares recent observed days with preceding observed days.
+- Calculates recent daily variability.
+- Reports whether forecast values are above, below, or near the recent observed baseline.
+- Displays empirical holdout-error range width and relative range width.
+- Adds transparent historical reliability labels using training days, test days, persistence-baseline performance, and empirical range width.
+- Provides per-date forecast explanations, an extended results table, an uncertainty-range chart, and CSV export.
+- Does not retrain the existing forecasting model or modify stored observations.
+
+### Interpretation safeguards
+
+- Reliability labels are heuristic assessments, not calibrated confidence scores or probabilities.
+- Existing empirical error ranges are not guaranteed prediction intervals.
+- Recent context uses observed daily averages; missing dates are not interpolated.
+- Forecasts remain experimental and are not official AQI forecasts, regulatory determinations, or health advice.
+- Only the real OpenAQ observations supplied to the existing forecasting workflow are used.
+- No database schema changes or migrations were made.
