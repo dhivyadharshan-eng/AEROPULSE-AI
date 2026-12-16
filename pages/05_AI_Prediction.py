@@ -778,3 +778,253 @@ else:
         "Select PM2.5 or PM10 and click "
         "'Run Experimental Forecasting' to begin."
     )
+
+# ============================================================
+# PHASE 10C — ADVANCED FORECAST INSIGHTS
+# ============================================================
+
+st.divider()
+
+st.header("Advanced Forecast Insights")
+
+st.caption(
+    "Understand recent observed context, empirical forecast ranges, "
+    "and historical model reliability for the Phase 8B daily forecast."
+)
+
+st.info(
+    "This section explains existing forecasts; it does not train a new model. "
+    "Reliability labels are heuristic summaries of chronological holdout "
+    "performance and empirical error-range width, not probabilities or "
+    "calibrated confidence scores."
+)
+
+from modules.forecast_insights import build_forecast_insights
+
+phase10c_result = st.session_state.get("phase8b_result")
+phase10c_sensor = st.session_state.get("phase8b_sensor")
+
+if phase10c_result is None:
+    st.info(
+        "Generate a Phase 8B multi-day PM2.5 forecast above "
+        "to view its advanced insights here."
+    )
+
+else:
+    phase10c_forecasts = phase10c_result.get(
+        "forecasts", pd.DataFrame()
+    )
+    phase10c_evaluation = phase10c_result.get(
+        "evaluation", pd.DataFrame()
+    )
+
+    if phase10c_forecasts.empty:
+        st.warning(
+            "Advanced forecast insights are unavailable because "
+            "the selected sensor does not have enough daily history."
+        )
+
+    else:
+        phase10c_observations = prepared[
+            prepared["sensor_id"] == phase10c_sensor
+        ].copy()
+
+        try:
+            phase10c_insights = build_forecast_insights(
+                phase10c_forecasts,
+                phase10c_evaluation,
+                phase10c_observations,
+            )
+
+            phase10c_table = phase10c_insights["forecasts"]
+
+            if phase10c_table.empty:
+                st.warning(phase10c_insights["message"])
+
+            else:
+                st.caption(phase10c_insights["message"])
+
+                reliability = phase10c_table[
+                    "historical_reliability"
+                ].iloc[0]
+
+                direction = phase10c_table[
+                    "forecast_vs_recent_baseline"
+                ].iloc[0]
+
+                latest_insight = phase10c_table.iloc[0]
+
+                i1, i2, i3 = st.columns(3)
+
+                i1.metric(
+                    "Historical reliability",
+                    reliability,
+                )
+
+                i2.metric(
+                    "First forecast vs recent baseline",
+                    direction,
+                )
+
+                if pd.notna(
+                    latest_insight["empirical_range_width"]
+                ):
+                    i3.metric(
+                        "First forecast range width",
+                        f"{latest_insight['empirical_range_width']:.2f} "
+                        f"{latest_insight['unit']}",
+                    )
+                else:
+                    i3.metric(
+                        "First forecast range width",
+                        "Unavailable",
+                    )
+
+                insight_dates = phase10c_table[
+                    "forecast_date"
+                ].tolist()
+
+                selected_insight_date = st.selectbox(
+                    "Forecast date to explain",
+                    insight_dates,
+                    format_func=lambda value: (
+                        pd.Timestamp(value).strftime("%d %b %Y UTC")
+                    ),
+                    key="phase10c_explanation_date",
+                )
+
+                selected_insight = phase10c_table[
+                    phase10c_table["forecast_date"]
+                    == selected_insight_date
+                ].iloc[0]
+
+                st.subheader(
+                    "Why this forecast is being presented this way"
+                )
+
+                st.write(selected_insight["explanation"])
+
+                st.write(
+                    "Forecast direction: **"
+                    + selected_insight["forecast_vs_recent_baseline"]
+                    + "**"
+                )
+
+                st.write(
+                    "Historical reliability: **"
+                    + selected_insight["historical_reliability"]
+                    + "**"
+                )
+
+                context_columns = [
+                    "forecast_date",
+                    "predicted_value",
+                    "lower_90",
+                    "upper_90",
+                    "empirical_range_width",
+                    "empirical_range_width_percent",
+                    "recent_7_observed_day_mean",
+                    "preceding_7_observed_day_mean",
+                    "recent_change_percent",
+                    "recent_variability_cv_percent",
+                    "MAE",
+                    "RMSE",
+                    "persistence_MAE",
+                    "beats_persistence",
+                    "training_days",
+                    "test_days",
+                    "forecast_vs_recent_baseline",
+                    "historical_reliability",
+                ]
+
+                context_columns = [
+                    column
+                    for column in context_columns
+                    if column in phase10c_table.columns
+                ]
+
+                display_dataframe(
+                    phase10c_table[context_columns],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+                phase10c_chart = px.line(
+                    phase10c_table,
+                    x="forecast_date",
+                    y="predicted_value",
+                    markers=True,
+                    title=(
+                        "Forecast with empirical holdout-error range"
+                    ),
+                    labels={
+                        "forecast_date": "Forecast date (UTC)",
+                        "predicted_value": (
+                            "Predicted concentration "
+                            f"({phase10c_table['unit'].iloc[0]})"
+                        ),
+                    },
+                )
+
+                phase10c_chart.add_scatter(
+                    x=phase10c_table["forecast_date"],
+                    y=phase10c_table["upper_90"],
+                    mode="lines",
+                    line={"width": 0},
+                    showlegend=False,
+                    name="Upper empirical range",
+                )
+
+                phase10c_chart.add_scatter(
+                    x=phase10c_table["forecast_date"],
+                    y=phase10c_table["lower_90"],
+                    mode="lines",
+                    line={"width": 0},
+                    fill="tonexty",
+                    name="Empirical holdout-error range",
+                )
+
+                render_plotly_chart(
+                    phase10c_chart,
+                    use_container_width=True,
+                )
+
+                st.download_button(
+                    "Download advanced forecast insights CSV",
+                    data=phase10c_table.to_csv(
+                        index=False
+                    ).encode("utf-8"),
+                    file_name=(
+                        "aeropulse_advanced_forecast_insights.csv"
+                    ),
+                    mime="text/csv",
+                    key="phase10c_download_insights",
+                )
+
+        except Exception as phase10c_error:
+            st.error(
+                "Advanced forecast insights could not be generated: "
+                f"{phase10c_error}"
+            )
+
+
+with st.expander(
+    "Forecast insight methodology and limitations"
+):
+    st.markdown(
+        "- Recent context compares up to seven observed daily means with "
+        "up to seven preceding observed daily means. Missing dates are not filled.\n"
+        "- Forecast direction is compared with the recent observed daily mean; "
+        "a 10% difference is used as the above/below screening boundary.\n"
+        "- The displayed range is based on the 90th percentile of absolute "
+        "chronological holdout errors from the existing forecasting model. "
+        "It is an empirical error range, not a calibrated 90% probability interval.\n"
+        "- Historical reliability labels use training days, test days, "
+        "performance against a persistence baseline, and relative range width. "
+        "They are transparent heuristics, not statistical confidence levels.\n"
+        "- The existing model uses recent daily lags, rolling statistics, "
+        "weekday, and annual calendar features. It does not use aligned future "
+        "weather data or identify pollution sources.\n"
+        "- Forecasts are experimental estimates, not official AQI forecasts, "
+        "regulatory determinations, or health advice."
+    )
